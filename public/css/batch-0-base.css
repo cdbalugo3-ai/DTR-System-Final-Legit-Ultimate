@@ -1,0 +1,195 @@
+/* Batch 0 batch-0-base.css — owns: shared base: variables, buttons/inputs, login, app shell/sidebar/topbar. Load order in index.html matters (cascade). */
+
+*{box-sizing:border-box;margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+:root{--m:#761111;--md:#4d0a0a;--gold:#c9a227;--bg:#f4f1ec;--card:#fff;--line:#e9e2d8;--ink:#221a17;--mut:#8a7d74;--grn:#177245;--red:#b42318;--amb:#b54708;--r:18px;--sh:0 8px 28px rgba(77,10,10,.07)}
+html,body{overflow-x:clip}body{background:var(--bg);color:var(--ink)}
+button{cursor:pointer;border:0;font-weight:600;font-size:14px}
+.btn{background:var(--m);color:#fff;padding:11px 18px;border-radius:12px}.btn:hover{background:var(--md)}
+.ghost{background:#fff;border:1px solid var(--line);padding:10px 16px;border-radius:12px;color:var(--ink)}
+input,select{padding:11px 14px;border:1px solid var(--line);border-radius:12px;font-size:14px;background:#fff;width:100%}
+/* Fix #42: all filter dropdowns share one clean look. */
+select{cursor:pointer;font:inherit}
+select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.filter-select{font-weight:650;color:var(--ink)}
+input:focus,select:focus{outline:2px solid rgba(118,17,17,.25);border-color:var(--m)}
+label{font-size:12px;font-weight:700;letter-spacing:.4px;color:var(--mut);display:block;margin-bottom:6px;text-transform:uppercase}
+/* Outdated-backend banner (fix #6): in-flow sticky bar created by
+   batch-0 JS when /api/health build != EXPECTED_BUILD. Above app/login/
+   terminal, below modal/dialog/toast. Fluid on phone. */
+.build-banner{position:sticky;top:0;z-index:45;background:#b42318;color:#fff;font-weight:700;font-size:14px;line-height:1.45;text-align:center;padding:12px clamp(12px,3vw,28px);box-shadow:0 6px 18px rgba(77,10,10,.25)}
+@media print{.build-banner{display:none!important}}
+/* LOGIN */
+#login{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:clamp(12px,3vw,28px);background:radial-gradient(900px 500px at 15% 0%,rgba(118,17,17,.16),transparent),var(--bg)}
+.login-wrap{width:min(960px,100%);display:grid;grid-template-columns:1.05fr 1fr;background:#fff;border-radius:26px;overflow:hidden;box-shadow:0 24px 60px rgba(77,10,10,.14)}
+.login-brand{background:linear-gradient(160deg,var(--md),var(--m) 65%,#93262a);color:#fff;padding:46px;display:flex;flex-direction:column;justify-content:space-between;min-height:540px;position:relative}
+.login-brand:after{content:"";position:absolute;right:-70px;bottom:-70px;width:230px;height:230px;border:34px solid rgba(201,162,39,.28);border-radius:50%}
+.login-brand h1{font-size:42px;line-height:1.08;margin:16px 0 12px}.login-brand p{opacity:.85;line-height:1.65;max-width:360px}
+.login-brand .foot{font-size:12px;letter-spacing:2.5px;opacity:.75;position:relative;z-index:1}
+.login-form{padding:52px 46px;display:flex;flex-direction:column;justify-content:center}
+.login-form h2{font-size:27px}.login-form .sub{color:var(--mut);font-size:14px;margin:6px 0 28px}
+.field{margin-bottom:16px}.login-form .btn{width:100%;padding:14px;border-radius:13px;margin-top:4px}
+.login-form .note{text-align:center;color:var(--mut);font-size:13px;margin-top:18px}
+/* APP SHELL — container-fluid (fix #5): full width, no max-width cap */
+#app{display:none;width:100%;grid-template-columns:248px minmax(0,1fr);gap:clamp(14px,1.6vw,24px);padding:clamp(12px,2vw,28px);min-height:100dvh;margin:0}
+aside{background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px 16px;display:flex;flex-direction:column;box-shadow:var(--sh);position:sticky;top:clamp(12px,2vw,28px);height:calc(100dvh - clamp(24px,4vw,56px))}
+.brand{display:flex;gap:12px;align-items:center;padding:2px 8px 20px;border-bottom:1px solid var(--line);margin-bottom:16px}
+.brand b{display:block;font-size:16px}.brand span{font-size:11px;color:var(--mut);letter-spacing:1.6px}
+.nav{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:13px;color:#5c4f47;font-size:14px;font-weight:550;cursor:pointer;margin-bottom:4px}
+.nav i{font-style:normal;width:22px;text-align:center}
+.nav:hover{background:#faf3ec}.nav.on{background:var(--m);color:#fff;box-shadow:0 8px 18px rgba(118,17,17,.28)}
+aside .sp{flex:1}
+.who{display:flex;gap:11px;align-items:center;padding:12px 8px 2px;border-top:1px solid var(--line)}
+.avatar{width:38px;height:38px;border-radius:50%;background:#f3e3d3;color:var(--m);display:flex;align-items:center;justify-content:center;font-weight:800}
+.who b{font-size:14px;display:block}.who span{font-size:12px;color:var(--mut)}
+main{min-width:0;width:100%}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:14px;flex-wrap:wrap}
+.topbar .date{color:var(--mut);font-size:13px;font-weight:600}
+.topbar h2{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.3px}
+.page{display:none}.page.on{display:block;animation:fade .25s}@keyframes fade{from{opacity:0;transform:translateY(4px)}}
+
+/* FIX #12: top progress bar + search suggestions. Content stays on
+   screen during renders; only this thin maroon bar moves. */
+#pageProgress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--m),var(--gold));z-index:90;opacity:0;pointer-events:none;transition:width .25s ease,opacity .2s ease}
+#pageProgress.on{width:82%;opacity:1}
+.search-wrap{position:relative;display:flex;flex:2.2 1 280px;min-width:0}
+.search-wrap input{flex:1;width:100%;min-width:0}
+.search-suggest{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:40;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(77,10,10,.16);max-height:320px;overflow-y:auto;padding:6px}
+.search-suggest[hidden]{display:none}
+.search-suggest-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:9px 11px;cursor:pointer;font:inherit}
+.search-suggest-item b{font-size:14px;color:var(--ink)}
+.search-suggest-item span{font-size:12px;color:var(--mut)}
+.search-suggest-item mark{background:#fdf3e0;color:inherit;border-radius:3px;padding:0 1px}
+.search-suggest-item:hover,.search-suggest-item.on{background:#fdf3e7}
+.search-suggest-none{padding:12px;font-size:13px;color:var(--mut);text-align:center}
+@media(max-width:900px){.toolbar .search-wrap{grid-column:1/-1}}
+@media print{#pageProgress,.search-suggest{display:none!important}}
+
+/* FIX #22: view-as preview banner + switcher, role badge area */
+.mainwrap{min-width:0;width:100%}
+.viewas-banner{background:#fff4e5;border:1px solid #e8cf9f;color:#7a4a08;border-radius:14px;padding:10px 16px;margin-bottom:16px;font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+@media print{.viewas-banner{display:none!important}}
+
+/* FIX #24: custom SMC calendar picker (Attendance single date +
+   Generate DTR date range). Maroon header, gold accents. */
+.cal-btn{display:inline-flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:0 14px;height:44px;font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap}
+.cal-btn:hover{border-color:var(--gold)}
+.cal-btn:focus-visible{outline:2px solid rgba(118,17,17,.35);border-color:var(--m)}
+.cal-btn svg{width:18px;height:18px;color:var(--m);flex:none}
+.cal-pop{position:fixed;z-index:80;width:min(360px,calc(100vw - 16px));background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 24px 60px rgba(77,10,10,.22);overflow:hidden;animation:fade .18s}
+.cal-head{display:flex;align-items:center;gap:8px;background:linear-gradient(140deg,var(--md),var(--m) 70%,#93262a);color:#fff;padding:12px 14px}
+.cal-head-mid{flex:1;display:flex;gap:8px;justify-content:center}
+.cal-head select{width:auto;height:36px;padding:4px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font-weight:700;font-size:14.5px;cursor:pointer}
+.cal-head select option{color:var(--ink)}
+.cal-nav{width:36px;height:36px;flex:none;border-radius:10px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:1}
+.cal-nav:hover{background:rgba(255,255,255,.28)}
+.cal-presets{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 0}
+.cal-preset{padding:6px 11px;border-radius:99px;border:1px solid var(--line);background:#fdfaf6;color:#5c4f47;font-size:12.5px;font-weight:650}
+.cal-preset:hover{border-color:var(--gold)}
+.cal-preset.on{background:var(--m);border-color:var(--m);color:#fff}
+.cal-range-label{padding:10px 16px 0;font-size:13px;color:var(--mut);text-align:center}
+.cal-range-label b{color:var(--m)}
+.cal-over{color:var(--red);font-weight:700}
+.cal-week{display:grid;grid-template-columns:repeat(7,1fr);padding:12px 14px 4px;text-align:center}
+.cal-week span{font-size:11px;font-weight:800;letter-spacing:1px;color:var(--mut);text-transform:uppercase}
+.cal-week span.sun{color:#c0564a}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:4px 14px 8px;outline:none}
+.cal-day{height:40px;border-radius:11px;background:none;font-size:14px;font-weight:550;color:var(--ink);font-variant-numeric:tabular-nums;position:relative}
+.cal-day:hover{background:#fdf3e7}
+.cal-day.other{color:#cbbfab}
+.cal-day.sun{color:#b23a2e}
+.cal-day.other.sun{color:#ddb3ac}
+.cal-day.today{box-shadow:inset 0 0 0 2px var(--gold);font-weight:800}
+.cal-day.focus{outline:2px solid rgba(201,162,39,.8);outline-offset:-2px}
+.cal-day.inrange{background:#f7e3e3;border-radius:0}
+.cal-day.sel{background:var(--m);color:#fff;font-weight:800;box-shadow:0 6px 14px rgba(118,17,17,.3)}
+.cal-day.sel.sun{color:#fff}
+.cal-day.range-start{border-radius:11px 0 0 11px}
+.cal-day.range-end{border-radius:0 11px 11px 0}
+.cal-foot{display:flex;align-items:center;gap:8px;padding:10px 14px 14px;border-top:1px solid #f3ede4}
+.cal-foot-spacer{flex:1}
+.cal-foot .mini{padding:8px 14px;border-radius:10px}
+.cal-apply:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:640px){.cal-day{height:42px}.cal-btn{width:100%;justify-content:center}}
+@media print{.cal-pop{display:none!important}}
+
+/* FIX #26/#27: sidebar — SVG nav icons, gold active accent, small
+   badges, compact scan row, account menu, collapse, version. */
+#sidebar{overflow-y:auto}
+#sidebar .brand-text{flex:1;min-width:0}
+.sidebar-toggle{width:34px;height:34px;flex:none;border-radius:10px;background:#faf3ec;color:var(--m);display:flex;align-items:center;justify-content:center}
+.sidebar-toggle:hover{background:#f3e3d3}
+.sidebar-toggle .nav-icon{width:18px;height:18px;transition:transform .2s}
+#sidebar .side-nav{display:flex;flex-direction:column}
+#sidebar .nav{position:relative;width:100%;text-align:left;background:transparent;font:inherit}
+#sidebar .nav .nav-icon{width:21px;height:21px;flex:none}
+#sidebar .nav-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sidebar .nav.on{background:var(--m);color:#fff;box-shadow:0 8px 18px rgba(118,17,17,.28)}
+#sidebar .nav.on:hover{background:var(--md);color:#fff}
+#sidebar .nav:not(.on):hover{background:#faf3ec;color:#5c4f47}
+#sidebar .nav.on::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:4px;border-radius:99px;background:var(--gold)}
+.nav-badge{flex:none;min-width:24px;text-align:center;padding:2px 7px;border-radius:99px;background:#f3e3d3;color:var(--m);font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums}
+#sidebar .nav.on .nav-badge{background:rgba(255,255,255,.22);color:#fff}
+.nav-badge.warn{background:#fdecea;color:var(--red)}
+#sidebar .nav.on .nav-badge.warn{background:var(--gold);color:var(--md)}
+/* Fix #27: compact scan row + preview-as in account menu. */
+.scan-row{margin-bottom:12px}
+.scan-compact{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border-radius:13px;background:linear-gradient(140deg,var(--md),var(--m));color:#fff;font:inherit;text-align:left;box-shadow:0 8px 18px rgba(118,17,17,.22)}
+.scan-compact:hover{background:var(--md)}
+.scan-compact .nav-icon{width:21px;height:21px;flex:none}
+.scan-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sideGuard{display:inline-flex;gap:6px;align-items:center;flex:none;max-width:42%;font-size:11.5px;font-weight:650;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sideGuard span:last-child{overflow:hidden;text-overflow:ellipsis}
+.preview-wrap{border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:6px}
+.preview-wrap[hidden]{display:none}
+.preview-head{padding:8px 12px 4px;font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--mut)}
+.who-menu .preview-wrap button{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.who-menu .preview-wrap button span{font-size:11.5px;color:var(--mut);font-weight:600}
+.who-menu .preview-wrap button.on{background:#f7e3e3;color:var(--m)}
+.guard-dot{width:9px;height:9px;flex:none;border-radius:50%}
+.guard-dot.green{background:#35c759;box-shadow:0 0 0 3px rgba(53,199,89,.25)}
+.guard-dot.amber{background:#f5a623;box-shadow:0 0 0 3px rgba(245,166,35,.25)}
+.who-wrap{position:relative}
+#sidebar .who-text{flex:1;min-width:0}
+#sidebar .who-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#whoSub{display:block;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role-badge{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:99px;background:#f7e3e3;color:var(--m);font-size:11px;font-weight:800}
+#whoMenuBtn{width:36px;height:36px;flex:none;border-radius:10px;background:#faf3ec;color:var(--m);display:flex;align-items:center;justify-content:center}
+#whoMenuBtn .nav-icon{width:18px;height:18px}
+.who-menu{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(77,10,10,.18);padding:6px}
+.who-menu[hidden]{display:none}
+.who-menu button{display:block;width:100%;text-align:left;background:none;padding:11px 12px;border-radius:10px;font:inherit;font-size:14px;font-weight:600}
+.who-menu button:hover{background:#fdf3e7}
+#logoutBtn{color:var(--red)}
+.side-version{padding:10px 8px 0;text-align:center;font-size:11px;color:var(--mut);letter-spacing:.4px}
+/* Collapsed desktop sidebar: icons only. */
+@media(min-width:901px){
+  #app.sidebar-collapsed{grid-template-columns:78px minmax(0,1fr)}
+  #app.sidebar-collapsed aside{padding:18px 10px}
+  #app.sidebar-collapsed .brand{flex-direction:column;gap:8px;padding-bottom:14px}
+  #app.sidebar-collapsed .brand-text,#app.sidebar-collapsed .nav-label,
+  #app.sidebar-collapsed .scan-label,#app.sidebar-collapsed #sideGuard,
+  #app.sidebar-collapsed .who-text,#app.sidebar-collapsed .side-version{display:none!important}
+  #app.sidebar-collapsed .sidebar-toggle .nav-icon{transform:rotate(180deg)}
+  #app.sidebar-collapsed .nav{justify-content:center;padding:12px 6px}
+  #app.sidebar-collapsed .nav-badge{position:absolute;top:2px;right:2px;min-width:18px;padding:1px 5px;font-size:10px}
+  #app.sidebar-collapsed .scan-compact{justify-content:center;padding:11px 6px}
+  #app.sidebar-collapsed .who{flex-direction:column;gap:8px;padding-inline:0}
+  #app.sidebar-collapsed .who-menu{left:0;right:auto;width:210px}
+}
+/* Phone: sidebar is the top bar (batch-3 grid); new blocks go full
+   width, nav labels stay readable, collapse toggle hidden. */
+@media(max-width:900px){
+  #sidebar .brand{grid-column:1/-1}
+  .sidebar-toggle{display:none}
+  #sidebar .side-nav{display:contents}
+  #sidebar .nav{flex-direction:column;gap:4px;justify-content:center;padding:9px 2px}
+  #sidebar .nav .nav-icon{width:19px;height:19px}
+  #sidebar .nav-label{font-size:12px}
+  #sidebar .nav.on::before{left:12px;right:12px;top:auto;bottom:4px;width:auto;height:3px}
+  .nav-badge{position:absolute;top:3px;right:3px;min-width:18px;padding:1px 5px;font-size:10px}
+  .scan-row,.who-wrap,.side-version,#sidebar .nav-small{grid-column:1/-1}
+  .scan-row{margin:4px 0 0}
+  .who-menu{bottom:auto;top:calc(100% + 8px)}
+  .side-version{padding-top:2px}
+}
+@media print{.who-menu,.side-version{display:none!important}}

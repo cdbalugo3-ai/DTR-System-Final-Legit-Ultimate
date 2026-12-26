@@ -1,0 +1,506 @@
+/* Batch 3 batch-3-settings-terminal.css — owns: terminal, modal/responsive, and all later appended component/print/logo rules kept in original cascade order. Load order in index.html matters (cascade). */
+/* TERMINAL */
+#terminal{display:none;position:fixed;inset:0;z-index:10;overflow-y:auto;background:radial-gradient(1000px 600px at 50% -10%,#93262a,var(--md) 65%);color:#fff;padding:clamp(14px,3vw,32px)}
+#terminal .top{display:flex;justify-content:space-between;align-items:center}
+.gpill{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.25);padding:9px 17px;border-radius:99px;font-size:13px;font-weight:600}
+#terminal .clock{text-align:center;font-size:clamp(40px,9vw,64px);font-weight:800;margin-top:clamp(16px,4vh,34px);letter-spacing:-1px}
+#terminal .date{text-align:center;opacity:.85;margin-bottom:30px}
+.scanbox{width:min(540px,100%);height:min(320px,52dvh);min-height:220px;margin:0 auto;border-radius:26px;background:rgba(0,0,0,.22);border:2px dashed rgba(255,255,255,.4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:24px}
+.scanbox .frame{width:130px;height:130px;border:3px solid var(--gold);border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:56px}
+#terminal .last{text-align:center;margin-top:24px;font-size:15px}.ok{color:#7ee2ae;font-weight:800}
+/* MODAL */
+#modal{display:contents}
+.modal-card{background:#fff;border-radius:20px;padding:28px;width:min(560px,calc(100vw - 24px));max-height:92dvh;overflow-y:auto;box-shadow:0 30px 70px rgba(0,0,0,.25)}
+.modal-card h3{font-size:19px;margin-bottom:4px}.modal-card .sub{color:var(--mut);font-size:13px;margin-bottom:20px}
+@media(max-width:900px){
+/* Fluid phone shell (fix #5): sidebar becomes a compact top bar.
+   Nav buttons are direct children of aside (no wrapper in index.html),
+   so a 5-column grid gives one clean pill row — all 5 reachable. */
+#app{grid-template-columns:minmax(0,1fr);padding:12px;gap:12px}
+aside{position:static;height:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:14px 12px;align-items:stretch}
+.brand{grid-column:1/-1;border:0;margin:0;padding:0 4px 10px}
+aside .sp{display:none}
+.nav{justify-content:center;text-align:center;padding:10px 4px;margin:0;min-height:44px;font-size:13px;line-height:1.2}
+.who{grid-column:1/-1;border-top:1px solid var(--line);padding:10px 4px 2px;margin-top:6px}
+.who #logoutBtn{padding:10px 14px;font-size:18px;min-width:44px;min-height:44px}
+.btn,.ghost{min-height:42px}
+.cols{grid-template-columns:minmax(0,1fr)}
+.login-wrap{grid-template-columns:1fr}.login-brand{min-height:0;padding:28px}.login-form{padding:30px 24px}
+.login-brand h1{font-size:32px}
+.hero{flex-direction:column;align-items:flex-start}.hero .clockbox{text-align:left}
+.topbar{align-items:stretch}.topbar h2{font-size:22px}
+.topbar>.btn{width:100%}
+table{min-width:560px}th{padding:10px 12px}td{padding:10px 12px;font-size:13px}
+.sheet{padding:22px 12px}
+.modal-card{padding:22px}
+.confirm,.dialog-overlay{padding:12px}
+.confirm-card{padding:28px 20px}
+#terminal .top{flex-wrap:wrap;gap:10px}
+.wedge{flex-wrap:wrap}.wedge input{flex:1 1 200px;min-width:0}
+.row{flex-wrap:wrap}.row>*{flex:1 1 140px}
+}
+@media(max-width:640px){
+#login{padding:10px}
+.login-brand{padding:22px}.login-form{padding:24px 18px}
+.nav{font-size:12px;padding:9px 2px}
+.nav i{display:none}
+#terminal{padding:14px}
+.gpill{font-size:12px;padding:8px 12px}
+}
+
+/* app additions */
+#login{display:none}#app{display:none}
+.err{background:#fdecea;color:var(--red);padding:11px 14px;border-radius:12px;font-size:13px;font-weight:600;margin-bottom:14px;display:none}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--md);color:#fff;padding:13px 22px;border-radius:13px;font-weight:600;font-size:14px;z-index:60;display:none;box-shadow:0 16px 40px rgba(0,0,0,.25);max-width:92vw;text-align:center}
+.confirm{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(40,10,10,.55);padding:20px}
+.confirm-card{background:#fff;border-radius:24px;padding:38px;width:min(430px,100%);text-align:center}
+.confirm-card .big{width:76px;height:76px;border-radius:50%;background:#e6f4ec;color:var(--grn);font-size:38px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px}
+.confirm-card h3{font-size:23px;margin-bottom:4px}.confirm-card p{color:var(--mut)}
+.confirm-card .act{font-size:19px;font-weight:800;color:var(--m);margin:14px 0 2px}
+.qrcard{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;text-align:center}
+.qrcard img{width:150px;height:150px}.qrcard b{display:block;margin-top:8px}.qrcard span{font-size:12px;color:var(--mut)}
+.qrcard .sch{font-size:10px;letter-spacing:1.5px;color:var(--m);font-weight:800}
+video#cam{width:100%;height:100%;object-fit:cover;border-radius:24px}
+.wedge{margin-top:18px;display:flex;gap:10px}.wedge input{flex:1}
+.empty{padding:34px;text-align:center;color:var(--mut)}
+.checkcol{width:36px}
+/* FIX #12: every print path requests A4 automatically. Named pages keep
+   orientations apart in the main document: DTR sheets + QR cards are
+   A4 portrait, quincena summary A4 landscape; the Daily Attendance
+   print window declares its own A4 landscape. Margins 12mm match the
+   QR cards-per-page A4 math. (The browser print dialog can still
+   override paper choice — @page sets the requested default.) */
+@page{size:A4 portrait;margin:12mm}
+@page a4-portrait{size:A4 portrait;margin:12mm}
+@page a4-landscape{size:A4 landscape;margin:12mm}
+@page dtr-a4{size:A4 portrait;margin:10mm}
+@media print{
+  .sheet{page:dtr-a4}
+  .qr-page,#printArea{page:a4-portrait}
+  .quincena,.official-dtr,.logbook-dtr,.guard-dtr{page:a4-landscape}
+  .hours-dtr{page:a4-portrait}
+  .qr-page{width:100%}
+  #qrPages{width:100%}
+  body{background:#fff}aside,.topbar,.toolbar,.toast,.pager,#login,#terminal,#modal,#dialog,.confirm{display:none!important}
+  #app{display:block!important;padding:0}main{padding:0}
+  .sheet{box-shadow:none;border:0;page-break-after:always;max-width:none}
+  .sheet-overflow{display:block!important}
+  .qrcard{page-break-inside:avoid;border:1px solid #ccc}
+  .qr-page{margin:0;page-break-after:always;break-after:page}
+  .qr-page:last-child{page-break-after:auto;break-after:auto}
+  /* Single QR print: only the cloned card in #printArea */
+  body.printing-qr #app,body.printing-qr #login,body.printing-qr #terminal,
+  body.printing-qr #modal,body.printing-qr #dialog,body.printing-qr .toast{display:none!important}
+  body.printing-qr #printArea{display:block!important}
+}
+
+/* phase 1 additions */
+button:disabled{opacity:.55;cursor:not-allowed}
+.pw-wrap{position:relative}
+.pw-wrap input{padding-right:64px}
+.pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:#faf3ec;color:var(--m);padding:7px 10px;border-radius:9px;font-size:12px}
+.dialog-overlay{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(40,10,10,.55);padding:20px}
+.dialog-card{width:min(430px,100%)}
+.error-card h3{font-size:18px;margin-bottom:6px}
+.error-card .sub{color:var(--mut);margin-bottom:18px}
+.pager{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:16px;font-size:13px;font-weight:600;color:var(--mut)}
+.avatar-img{object-fit:cover;flex:0 0 auto}
+.photo-row{display:flex;gap:16px;align-items:flex-start;margin-bottom:16px}
+.photo-preview{width:72px;height:72px;font-size:22px}
+.confirm-photo{width:120px;height:120px;border-radius:50%;object-fit:cover;margin:0 auto 16px;border:3px solid var(--gold)}
+.qr-page{display:grid;grid-template-columns:repeat(var(--qr-cols,3),1fr);gap:14px;align-content:start;margin-bottom:22px}
+.qrcard .qr-img{width:var(--qr-img,150px);height:var(--qr-img,150px)}
+.sheet-overflow{display:none}
+#printArea{display:none}
+#printArea .qrcard{border:1px solid #ccc;max-width:340px;margin:0 auto}
+
+/* phase 2 additions */
+button.nav{width:100%;text-align:left;background:transparent;font:inherit}
+button:focus-visible,.nav:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid rgba(201,162,39,.75);outline-offset:2px}
+.who #logoutBtn{margin-left:auto;background:none;border:0;font-size:18px;padding:10px 14px;border-radius:10px;color:var(--m)}
+.stat-btn{text-align:left;font:inherit;width:100%}
+.stat-btn:hover{border-color:var(--gold)}
+.attn-item{width:100%;text-align:left;background:none;font:inherit;border-radius:10px}
+.attn-item:hover{background:#faf3ec}
+.setup-card{margin-bottom:18px}
+.setup-step{display:flex;gap:13px;align-items:center;padding:11px 0;border-bottom:1px solid #f3ece3}
+.setup-step:last-child{border:0}
+.setup-step .mark{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-weight:800;background:#f1e9e9;color:var(--mut)}
+.setup-step.done .mark{background:#e6f4ec;color:var(--grn)}
+.setup-step b{font-size:14px;display:block}.setup-step span{font-size:12px;color:var(--mut)}
+.setup-step .ghost{margin-left:auto}
+.byline{display:block;font-size:12px;color:var(--mut);margin-top:3px}
+.sheet .addr{color:var(--mut);font-size:13px;margin-top:2px}
+.quincena{background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 18px 44px rgba(77,10,10,.12);padding:clamp(18px,4vw,36px) clamp(14px,4vw,40px);width:100%;overflow-x:auto}
+.quincena .sch{font-weight:800;letter-spacing:.4px;text-align:center}
+.quincena .addr{color:var(--mut);font-size:13px;text-align:center;margin-top:2px}
+.quincena .ttl{letter-spacing:3px;font-size:13px;margin:10px 0 18px;text-align:center}
+.quincena table{min-width:0}.quincena th,.quincena td{text-align:center}
+.quincena td:first-child,.quincena th:first-child{text-align:left}
+@media print{
+  .sheet{page-break-after:auto;margin-bottom:0!important}
+  .sheet:not(:last-child){page-break-after:always}
+  .quincena{box-shadow:none;border:0;padding:0}
+  .setup-card{display:none!important}
+}
+
+/* official logo */
+.login-logo{width:92px;height:auto;filter:drop-shadow(0 10px 22px rgba(0,0,0,.35))}
+.brand-logo{width:44px;height:auto;flex:0 0 auto}
+.sheet-logo{width:74px;height:auto;display:block;margin:0 auto 8px}
+
+/* SETTINGS (fix #20): official tab navigation — six big buttons, only
+   the clicked section shows. Capped list feeds (fix #18) keep long
+   lists scrolling inside the card. */
+.set-nav{position:sticky;top:8px;z-index:5;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:0 0 16px;padding:10px;background:rgba(255,255,255,.95);border:1px solid var(--line);border-radius:18px;box-shadow:var(--sh)}
+.set-tab{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;min-height:56px;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:13px;color:var(--ink);font:inherit;font-size:14.5px;font-weight:650;line-height:1.2;text-align:center;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease,box-shadow .15s ease}
+.set-tab:hover{background:#fdf6f2;border-color:#d9b8b8;color:var(--m);transform:translateY(-1px)}
+.set-tab.on{background:linear-gradient(180deg,#8a1717,var(--m));border-color:var(--m);color:#fff;box-shadow:0 10px 22px rgba(118,17,17,.28)}
+.set-tab.on::after{content:"";position:absolute;left:16px;right:16px;bottom:6px;height:3px;border-radius:99px;background:var(--gold)}
+.set-tab:focus-visible{outline:3px solid rgba(201,162,39,.55);outline-offset:2px}
+.set-tab-icon{width:21px;height:21px;flex:0 0 auto}
+.set-sections{display:block}
+.set-section{width:100%}
+.set-section[hidden]{display:none!important}
+.set-feed{max-height:420px;overflow-y:auto;padding-right:4px}
+@media (max-width:1100px){.set-nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.set-nav{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}.set-tab{min-height:52px;padding:8px;font-size:13px;gap:7px}.set-tab-icon{width:18px;height:18px}}
+
+/* Fix #21: checkbox/radio rows (annual holiday, schedule type). */
+.check-row{display:flex;align-items:center;gap:9px;margin-top:12px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer}
+.check-row input{width:auto;margin:0;accent-color:var(--m)}
+
+/* FIX #22: account role select + guard today logbook */
+
+/* FIX #25: settings rows wrap their action buttons (link/change/unlink
+   added to Accounts) instead of overflowing on phone. */
+.set-section .feed .item{flex-wrap:wrap}
+.set-section .feed .time{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;white-space:normal}
+@media(max-width:560px){.set-section .feed .time{margin-left:0;justify-content:flex-start}}
+
+/* FIX #31: Settings cleanup — title card (title left, actions far
+   right), collapsible groups, compact rows, ⋮ menus, filter chips. */
+.set-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.set-head h3{margin:0}
+.set-head .sub{margin:3px 0 0}
+.set-head-actions{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;justify-content:flex-end}
+.set-head-actions .btn,.set-head-actions .ghost{flex:0 0 auto}
+.set-group{border:1px solid var(--line);border-radius:14px;margin:10px 0;overflow:hidden;background:#fff}
+.set-group>summary{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;font-weight:750;list-style:none;background:#faf5ee}
+.set-group>summary::-webkit-details-marker{display:none}
+.set-group>summary::after{content:"▾";margin-left:auto;color:var(--mut)}
+.set-group:not([open])>summary::after{content:"▸"}
+.set-group-count{background:var(--m);color:#fff;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:800}
+.set-group .feed{padding:0 14px}
+.set-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #f3ece3}
+.set-row:last-child{border-bottom:0}
+.set-row-main{flex:1;min-width:0}
+.set-row-main b{display:block}
+.set-row-main span{display:block;color:var(--mut);font-size:12.5px;margin-top:1px}
+.date-badge{flex:0 0 auto;width:52px;text-align:center;background:#fdf1f1;border:1px solid #ecd2d2;border-radius:11px;padding:5px 2px;color:var(--m)}
+.date-badge b{display:block;font-size:16px;line-height:1.1}
+.date-badge span{display:block;font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase}
+.set-menu{position:relative;flex:0 0 auto}
+.set-menu>summary{list-style:none;cursor:pointer;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-size:19px;font-weight:800;color:var(--mut)}
+.set-menu>summary::-webkit-details-marker{display:none}
+.set-menu>summary:hover{background:#faf3ec;color:var(--m)}
+.set-menu-pop{position:absolute;right:0;top:40px;z-index:30;background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 16px 38px rgba(40,10,10,.18);padding:7px;min-width:190px;display:flex;flex-direction:column;gap:2px}
+.set-menu-pop button,.set-menu-pop select{width:100%;text-align:left;background:none;border:0;padding:9px 11px;border-radius:9px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--ink)}
+.set-menu-pop button:hover:not(:disabled){background:#faf3ec;color:var(--m)}
+.set-menu-pop button:disabled{opacity:.45;cursor:not-allowed}
+.set-menu-pop label{font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--mut);padding:6px 11px 0}
+/* Fix #42: activity category chips -> dropdown beside the search. */
+.audit-toolbar{margin:10px 0}
+.audit-toolbar select{flex:0 1 220px;height:42px}
+.audit-toolbar .search-wrap{flex:1 1 260px}
+@media(max-width:640px){.audit-toolbar select{flex:1 1 100%}}
+.audit-day{font-size:12px;font-weight:850;letter-spacing:.7px;text-transform:uppercase;color:var(--m);padding:14px 0 4px}
+.audit-icon{flex:0 0 auto;width:34px;height:34px;border-radius:10px;background:#faf3ec;color:var(--m);display:flex;align-items:center;justify-content:center}
+.audit-icon svg{width:17px;height:17px}
+.leave-type-chips{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0 4px}
+.leave-type-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:99px;padding:5px 6px 5px 13px;font-size:13px;font-weight:700;background:#fff}
+.leave-type-chip .code{background:#f3efff;color:#6a3fb5;border-radius:99px;padding:1px 8px;font-size:11.5px;font-weight:850}
+.leave-type-chip .set-menu>summary{width:26px;height:26px;font-size:15px}
+.leave-type-chip .set-menu-pop{top:30px}
+@media(max-width:560px){
+  .set-head-actions{margin-left:0;justify-content:flex-start}
+  .set-head-actions .btn,.set-head-actions .ghost{flex:1 1 auto}
+  .set-menu-pop{position:fixed;right:14px;left:auto}
+}
+
+/* fix33 terminal: light, elderly-friendly, big readable */
+#terminal{background:#f6efe6;color:#2b2118}
+#terminal .top b{font-size:20px;color:var(--m)}
+#terminal .gpill{background:#fff;border:2px solid #e3d5c3;color:#2b2118;font-size:17px;font-weight:700;padding:12px 20px}
+#terminal .topbtns{display:flex;gap:10px;flex-wrap:wrap}
+#terminal .big-ghost{min-height:52px;padding:12px 22px;font-size:17px;font-weight:700;border-radius:14px;background:#fff}
+#terminal .clock{color:var(--m);font-size:clamp(56px,10vw,88px);margin-top:10px}
+#terminal .date{font-size:20px;opacity:1;color:#5b4a3a;margin-bottom:18px;font-weight:600}
+.term-card{width:min(720px,100%);margin:0 auto;background:#fff;border:1px solid #eadfcf;border-radius:28px;box-shadow:0 18px 44px rgba(90,40,20,.12);padding:22px}
+.scan-instruct{text-align:center;font-size:clamp(22px,4vw,30px);font-weight:800;color:var(--m);margin:0 0 14px}
+#terminal .scanbox{position:relative;width:min(460px,100%);aspect-ratio:1/1;height:auto;min-height:0;background:#1d1512;border:0;border-radius:22px;overflow:hidden;padding:0}
+#terminal #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.cam-corners i{position:absolute;width:52px;height:52px;border:6px solid var(--gold);z-index:2}
+.cam-corners i:nth-child(1){top:16px;left:16px;border-right:0;border-bottom:0;border-radius:14px 0 0 0}
+.cam-corners i:nth-child(2){top:16px;right:16px;border-left:0;border-bottom:0;border-radius:0 14px 0 0}
+.cam-corners i:nth-child(3){bottom:16px;left:16px;border-right:0;border-top:0;border-radius:0 0 0 14px}
+.cam-corners i:nth-child(4){bottom:16px;right:16px;border-left:0;border-top:0;border-radius:0 0 14px 0}
+#scanPlaceholder{position:relative;z-index:3;color:#fff;padding:24px}
+#scanPlaceholder b{font-size:24px}
+#scanPlaceholder p{font-size:18px;line-height:1.45;margin-top:8px}
+#terminal .cam-retry{min-height:56px;font-size:19px;padding:14px 30px;margin-top:14px;border-radius:14px}
+.cam-tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;margin-top:14px;font-size:16px}
+.cam-tools select{font-size:16px;padding:10px;border-radius:10px;max-width:240px}
+.usb-ready{color:#1d7a45;font-weight:700}
+.manual-link{background:none;border:0;color:var(--m);font-size:15px;text-decoration:underline;cursor:pointer;padding:10px}
+.slot-label{text-align:center;font-size:19px;font-weight:800;margin:20px 0 10px;color:#2b2118}
+.slot-label span{font-weight:600;color:#6b5847;font-size:15px}
+.slotbtns{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.slotbtn{min-height:76px;border:2px solid #d9c8ae;background:#fdf9f3;border-radius:16px;font-size:17px;font-weight:800;line-height:1.25;color:#2b2118;cursor:pointer;padding:10px 4px}
+.slotbtn:hover{border-color:var(--m)}
+.slotbtn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.slotbtn.on{background:var(--m);border-color:var(--m);color:#fff}
+.slot-note{text-align:center;color:#6b5847;font-size:15px;margin:10px 0 0}
+#terminal .last{font-size:18px;color:#2b2118}
+#terminal .ok{color:#1d7a45}
+.confirm-card{width:min(520px,100%)}
+.confirm-card .big{width:96px;height:96px;font-size:48px}
+.confirm-photo{width:140px;height:140px}
+.confirm-card h3{font-size:clamp(28px,6vw,38px);line-height:1.15}
+.confirm-card p{font-size:17px}
+.confirm-card .act{font-size:clamp(26px,6vw,36px);margin:16px 0 4px}
+#confirmTime{font-size:22px;font-weight:700;color:#2b2118}
+#confirmBtn{width:100%;min-height:64px;font-size:21px;border-radius:16px;margin-top:20px}
+.confirm-count{margin-top:10px;font-size:15px}
+@media(max-width:640px){.slotbtns{grid-template-columns:repeat(3,minmax(0,1fr))}.slotbtn{min-height:68px;font-size:16px}.term-card{padding:16px}#terminal .top{justify-content:center;text-align:center}}
+
+/* fix34 terminal: fits exactly 100dvh, no page scroll, still readable */
+#terminal{height:100dvh;max-height:100dvh;overflow:hidden;flex-direction:column;padding:10px clamp(12px,2vw,24px) 12px;font-size:16px}
+#terminal .top{flex:0 0 auto;gap:10px}
+#terminal .top b{font-size:18px;white-space:nowrap}
+#terminal .gpill{font-size:16px;padding:8px 16px}
+#terminal .big-ghost{min-height:44px;padding:8px 18px;font-size:16px;border-radius:12px}
+.term-main{flex:1 1 auto;min-height:0;width:min(1060px,100%);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;padding-top:8px}
+.term-left{min-height:0;display:flex;flex-direction:column;align-items:center}
+.term-clockrow{flex:0 0 auto;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;justify-content:center}
+#terminal .clock{font-size:clamp(34px,6vh,44px);margin:0;line-height:1.05}
+#terminal .date{font-size:17px;margin:0}
+.term-card{flex:1 1 auto;min-height:0;width:min(680px,100%);margin:8px auto 0;padding:14px 18px;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+.scan-instruct{font-size:clamp(20px,3.4vh,26px);margin:0 0 10px}
+#terminal .scanbox{width:min(38vh,340px,100%);height:min(38vh,340px);aspect-ratio:1/1;flex:0 0 auto}
+.cam-corners i{width:40px;height:40px;border-width:5px}
+#scanPlaceholder{padding:16px}#scanPlaceholder b{font-size:21px}#scanPlaceholder p{font-size:16px}
+#terminal .cam-retry{min-height:48px;font-size:18px;padding:10px 24px}
+.cam-tools{margin-top:10px;gap:8px;font-size:16px}
+.cam-tools select{font-size:16px;padding:7px}
+.manual-link{font-size:16px;padding:7px}
+.slot-label{font-size:18px;margin:12px 0 8px}.slot-label span{font-size:16px}
+.slotbtns{width:100%;gap:8px}
+.slotbtn{min-height:52px;height:52px;font-size:18px;border-radius:13px;padding:6px 4px}
+.slot-note{font-size:16px;margin:8px 0 0}
+#terminal .last{font-size:16px;margin:8px 0 0;min-height:20px;text-align:center}
+.term-logbook{max-height:55dvh;overflow-y:auto;margin:12px 0}
+.term-logbook .rscan{display:flex;gap:10px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:12px;margin-bottom:7px;font-size:16px;flex-wrap:wrap}
+.term-logbook .rscan b{flex:1;min-width:120px}
+.confirm{padding:12px}
+.confirm-card{max-height:calc(100dvh - 24px);overflow-y:auto;padding:22px;width:min(480px,100%)}
+.confirm-card .big{width:72px;height:72px;font-size:36px;margin-bottom:10px}
+.confirm-photo{width:104px;height:104px;margin-bottom:10px}
+.confirm-card h3{font-size:clamp(26px,5vh,34px)}
+.confirm-card .act{font-size:clamp(24px,5vh,32px);margin:10px 0 2px}
+#confirmBtn{min-height:56px;font-size:20px;margin-top:14px}
+@media(max-width:900px){.term-main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){
+  #terminal{padding:8px 10px 10px}
+  #terminal .top{justify-content:space-between;text-align:left}
+  #terminal .top b{font-size:16px}#terminal .gpill{order:3;flex:1 1 100%;text-align:center;font-size:16px;padding:7px 10px}
+  #terminal .big-ghost{min-height:42px;padding:7px 13px}
+  .term-main{padding-top:6px}
+  #terminal .clock{font-size:36px}#terminal .date{font-size:16px}
+  .term-card{padding:12px;border-radius:18px}
+  #terminal .scanbox{width:min(32vh,300px,100%);height:min(32vh,300px)}
+  .slotbtns{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .slotbtn{min-height:52px;height:52px;font-size:17px}
+  .slot-note{display:none}
+}
+@media(max-height:640px){
+  #terminal .scanbox{width:min(30vh,260px,100%);height:min(30vh,260px)}
+  .scan-instruct{font-size:20px;margin-bottom:7px}
+  .slot-label{margin:8px 0 6px}.cam-tools{margin-top:7px}
+  #terminal .last{display:none}
+}
+
+/* fix35 terminal: pure scanner, camera is the focus, normal letter sizes */
+#terminal{padding:8px 14px 10px;font-size:15px}
+#terminal .top b{font-size:16px}
+#terminal .gpill{font-size:14px;padding:7px 14px;border-width:1px}
+#terminal .big-ghost{min-height:40px;padding:7px 15px;font-size:15px;border-radius:11px}
+.term-main{width:min(760px,100%);display:block;padding-top:4px}
+.term-left{height:100%}
+.term-clockrow{gap:12px}
+#terminal .clock{font-size:32px}
+#terminal .date{font-size:15px}
+.term-card{width:min(760px,100%);padding:14px 20px;border-radius:20px;justify-content:center}
+.scan-instruct{font-size:20px;margin:0 0 10px}
+#terminal .scanbox{width:min(52vh,520px,100%);height:min(52vh,520px)}
+.cam-tools{margin-top:9px;gap:14px;font-size:14px;flex-wrap:nowrap}
+.cam-tools select{font-size:14px;padding:6px;max-width:220px}
+.manual-link{font-size:14px;padding:6px}
+.slot-label{font-size:16px;margin:11px 0 7px}
+.slot-label span{font-size:13px}
+.slotbtn{min-height:48px;height:48px;font-size:16px;border-radius:12px}
+.slot-note{font-size:13px;margin:7px 0 0}
+#terminal .last{font-size:14px;margin:7px 0 0;min-height:18px}
+#scanPlaceholder b{font-size:19px}#scanPlaceholder p{font-size:15px}
+#terminal .cam-retry{min-height:44px;font-size:16px;padding:9px 22px}
+.confirm-card{width:min(440px,100%);padding:20px}
+.confirm-card .big{width:64px;height:64px;font-size:32px}
+.confirm-photo{width:92px;height:92px}
+.confirm-card h3{font-size:28px}
+.confirm-card p{font-size:15px}
+.confirm-card .act{font-size:28px}
+#confirmTime{font-size:18px}
+#confirmBtn{min-height:52px;font-size:18px}
+.confirm-count{font-size:14px}
+@media(max-width:640px){
+  #terminal .scanbox{width:min(46vh,420px,100%);height:min(46vh,420px)}
+  #terminal .clock{font-size:30px}
+  .cam-tools{flex-wrap:wrap;gap:6px 12px}
+  .slotbtn{font-size:15px}
+}
+@media(max-height:700px){
+  #terminal .scanbox{width:min(44vh,440px,100%);height:min(44vh,440px)}
+  .scan-instruct{font-size:18px;margin-bottom:7px}
+  .slot-label{margin:8px 0 6px}
+}
+
+/* fix36: small Activity Log sidebar item above Scan Terminal;
+   ⋮ menus fixed/clamped; calendar internal scroll */
+#sidebar .nav-small{padding:8px 14px;font-size:13px;margin-bottom:8px}
+#sidebar .nav-small .nav-icon{width:17px;height:17px}
+.set-menu-pop{position:fixed;z-index:90;max-height:calc(100dvh - 16px);overflow-y:auto}
+.leave-type-chip .set-menu-pop{top:auto}
+.cal-pop{overflow-y:auto}
+@media print{.set-menu-pop{display:none!important}}
+
+/* fix37 scan result: big photo left, details right (user sketch) */
+.confirm-card{width:min(680px,100%);text-align:left}
+.confirm-main{display:flex;gap:22px;align-items:stretch}
+.confirm-left{flex:0 0 42%}
+.confirm-photo{width:100%;height:100%;min-height:260px;max-height:340px;border-radius:14px;object-fit:cover;margin:0;border:2px solid var(--line)}
+.confirm-initials{width:100%;height:100%;min-height:260px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:84px;font-weight:800;background:#f7efe3;color:var(--m)}
+.confirm-right{flex:1;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.confirm-empid{font-size:19px;font-weight:700;color:#2b2118;margin:0 0 10px}
+.confirm-card h3{font-size:clamp(30px,5vw,42px);line-height:1.12;margin:0 0 6px;overflow-wrap:anywhere}
+.confirm-card #confirmSub{font-size:15px;margin:0 0 14px}
+.confirm-card #confirmTime{font-size:clamp(34px,6vw,48px);font-weight:800;color:#2b2118;margin:0;line-height:1.1}
+.confirm-card .act{font-size:21px;font-weight:700;margin:4px 0 0}
+@media(max-width:560px){.confirm-main{flex-direction:column}.confirm-left{flex:none}.confirm-photo,.confirm-initials{min-height:200px;max-height:240px}}
+
+/* fix38 scan result modal: 20px padding, square corners, Scan Next spacing */
+.confirm-card{padding:20px;border-radius:0}
+.confirm-photo,.confirm-initials{border-radius:0}
+#confirmBtn{margin-top:20px;border-radius:0}
+
+/* fix41 mobile: smaller type/icons, any screen size, no page overflow */
+@media(max-width:900px){
+  html{font-size:14px}
+  #app{padding:10px;gap:10px}
+  aside{padding:10px 8px;gap:5px}
+  #sidebar .brand-logo{width:34px;height:34px}
+  #sidebar .brand-text b{font-size:15px}
+  #sidebar .nav{min-height:40px;padding:7px 2px;gap:3px}
+  #sidebar .nav .nav-icon{width:17px;height:17px}
+  #sidebar .nav-label{font-size:11px}
+  #sidebar .nav-small{padding:7px 2px;font-size:11px}
+  .scan-compact{padding:9px 12px;font-size:13px}
+  .scan-compact .nav-icon{width:17px;height:17px}
+  .topbar{margin-bottom:12px;gap:10px}
+  .topbar h2{font-size:20px}
+  .topbar .date{font-size:12px}
+  .hero{padding:18px;border-radius:18px}
+  .hero h3{font-size:19px}
+  .hero .clock{font-size:27px}
+  .hero .guard{font-size:12px}
+  .card{padding:16px}
+  .card h3{font-size:15px}
+  .stats{gap:10px}
+  .stat{padding:14px}
+  .stat .chip{width:32px;height:32px;font-size:15px;margin-bottom:8px;border-radius:10px}
+  .stat .n{font-size:23px}
+  .stat .t{font-size:12px}
+  .toolbar{gap:8px}
+  .toolbar input,.toolbar select,.btn,.ghost{font-size:13.5px}
+  .tablewrap{overflow-x:auto;max-width:100%}
+  table{min-width:560px}
+  th{padding:9px 10px;font-size:10.5px}
+  td{padding:9px 10px;font-size:13px}
+  .modal-card,.modal-card.wide-modal{width:calc(100vw - 16px);max-width:calc(100vw - 16px);padding:18px;max-height:94dvh}
+  .dialog-overlay,.confirm{padding:8px}
+  .set-nav{gap:8px}
+  .dash-strip{padding:9px 12px;font-size:13px;margin-bottom:12px}
+}
+@media(max-width:600px){
+  html{font-size:13.5px}
+  #app{padding:8px;gap:8px}
+  aside{grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 6px}
+  #sidebar .nav{min-height:38px;padding:6px 1px}
+  #sidebar .nav .nav-icon{width:16px;height:16px}
+  #sidebar .nav-label{font-size:10.5px}
+  .who{padding-top:6px}
+  .who .avatar{width:32px;height:32px;font-size:12px}
+  .topbar h2{font-size:18px}
+  .hero{padding:15px}
+  .hero h3{font-size:17px}
+  .hero .clock{font-size:24px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .stat{padding:12px}
+  .stat .n{font-size:21px}
+  .card{padding:14px;border-radius:16px}
+  .toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .toolbar input,.toolbar select{width:100%;min-width:0}
+  table{min-width:520px}
+  th,td{padding:8px 9px}
+  td{font-size:12.5px}
+  .modal-card,.modal-card.wide-modal{width:calc(100vw - 12px);max-width:calc(100vw - 12px);padding:16px;border-radius:16px}
+  .modal-card h3{font-size:17px}
+  .row{flex-direction:column;gap:8px}
+  .row>*{flex:none;width:100%}
+  .login-brand{padding:18px}
+  .login-brand h1{font-size:26px}
+  .login-form{padding:20px 16px}
+  #terminal{padding:6px 8px 8px}
+  #terminal .top b{font-size:14px}
+  #terminal .gpill{font-size:13px;padding:6px 10px}
+  #terminal .big-ghost{min-height:38px;padding:6px 11px;font-size:13.5px}
+  #terminal .clock{font-size:27px}
+  #terminal .date{font-size:13.5px}
+  .term-card{padding:10px 12px;border-radius:16px}
+  .scan-instruct{font-size:17px;margin-bottom:8px}
+  #terminal .scanbox{width:min(42vh,380px,100%);height:min(42vh,380px)}
+  .slotbtn{min-height:46px;height:46px;font-size:14px}
+  .slot-label{font-size:14.5px}
+  .confirm-card{width:calc(100vw - 16px);padding:16px}
+  .confirm-card h3{font-size:24px}
+  .confirm-card #confirmTime{font-size:30px}
+  .confirm-photo,.confirm-initials{min-height:160px;max-height:200px}
+  .cal-pop{width:calc(100vw - 16px);max-width:360px}
+}
+@media(max-width:380px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #sidebar .nav-label{font-size:10px}
+  .hero .clock{font-size:22px}
+  table{min-width:480px}
+}
+
+/* fix43: short-viewport terminal never clips slot buttons */
+@media(max-height:700px){
+  .term-card{overflow-y:auto;justify-content:flex-start}
+  .cam-tools{flex-wrap:wrap;justify-content:center}
+}
+@media(max-height:560px){
+  #terminal .scanbox{width:min(34vh,300px,100%);height:min(34vh,300px)}
+  #terminal .clock{font-size:26px}
+  .slotbtn{min-height:44px;height:44px}
+  #terminal .last{display:none}
+}
