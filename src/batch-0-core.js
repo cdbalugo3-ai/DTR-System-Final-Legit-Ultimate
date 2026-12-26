@@ -27,7 +27,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix44';
+const BUILD_ID = '2026-12-21-fix45';
 
 const router = express.Router();
 

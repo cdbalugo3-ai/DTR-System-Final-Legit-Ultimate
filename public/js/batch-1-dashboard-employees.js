@@ -144,9 +144,9 @@ async function renderEmployees(opts = {}) {
   const filtersActive = Boolean(empFilter.search || empFilter.department_id || empFilter.type || empFilter.status);
   const resultsHtml = `
   <div class="emp-tablecard"><div class="tablewrap emp-tablewrap"><table class="emp-table">
-    <colgroup><col class="c-check"><col class="c-emp"><col class="c-dept"><col class="c-type"><col class="c-sched schedule-col"><col class="c-acct"><col class="c-qr"><col class="c-status"><col class="c-act"></colgroup>
+    <colgroup><col class="c-check"><col class="c-emp"><col class="c-dept"><col class="c-type"><col class="c-sched schedule-col">${isSuper() ? '<col class="c-acct">' : ''}<col class="c-qr"><col class="c-status"><col class="c-act"></colgroup>
     <tr><th class="checkcol"><input type="checkbox" id="checkAll" style="width:auto"></th>
-    ${sortTh('name', 'Employee')}${sortTh('department', 'Department')}${sortTh('type', 'Type')}<th class="schedule-col">Schedule</th><th>Account</th><th>QR</th>${sortTh('status', 'Status')}<th class="actions-head"><span class="sr-only">Actions</span></th></tr>
+    ${sortTh('name', 'Employee')}${sortTh('department', 'Department')}${sortTh('type', 'Type')}<th class="schedule-col">Schedule</th>${isSuper() ? '<th>Account</th>' : ''}<th>QR</th>${sortTh('status', 'Status')}<th class="actions-head"><span class="sr-only">Actions</span></th></tr>
   ${emps.length ? emps.map(e => `<tr>
     <td><input type="checkbox" class="empCheck" value="${e.id}" style="width:auto" ${e.active && isSuper() ? '' : 'disabled'} ${isSuper() ? '' : 'title="QR printing is Superuser only"'}></td>
     <td><div class="emp">${avatarHtml(e)}<div class="emp-id"><b class="emp-name" title="${esc(e.name)}">${esc(e.name)}</b><span class="emp-no">${esc(e.employee_no)}</span>${e.position ? `<span class="emp-pos" title="${esc(e.position)}">${esc(e.position)}</span>` : ''}</div></div></td>
@@ -156,12 +156,12 @@ async function renderEmployees(opts = {}) {
       : e.schedule_mode === 'guard'
         ? ` <span class="tag t-amb">Guard Shift</span><br><span class="small">${esc(guardShiftLabel(e))}</span>`
         : e.schedule_mode === 'flexible' ? ' <span class="tag t-amb">Flexible</span>' : ''}</td>
-    <td>${e.account_username ? `<span class="emp-acct">${esc(e.account_username)}</span><br><span class="small">${roleLabel(e.account_role)}</span>` : '<span class="small">No account</span>'}</td>
+    ${isSuper() ? `<td>${e.account_username ? `<span class="emp-acct">${esc(e.account_username)}</span><br><span class="small">${roleLabel(e.account_role)}</span>` : '<span class="small">No account</span>'}</td>` : ''}
     <td>${e.has_qr ? '<span class="tag t-grn">Issued</span>' : '<span class="tag t-gry">None</span>'}</td>
     <td>${e.active ? '<span class="tag t-grn">Active</span>' : '<span class="tag t-red">Inactive</span>'}</td>
     <td class="actions-cell"><button type="button" class="kebab" aria-haspopup="menu" aria-expanded="false"
       aria-label="Actions for ${esc(e.name)}" title="Actions" onclick="empActionsMenu(this, ${e.id})">⋮</button></td></tr>`).join('')
-    : '<tr><td colspan="9" class="empty">No employees found. Add one or import a CSV.</td></tr>'}
+    : `<tr><td colspan="${isSuper() ? 9 : 8}" class="empty">No employees found. Add one or import a CSV.</td></tr>`}
   </table></div>
   ${empPagerHtml(out.page, out.total, out.per_page)}</div>`;
   // Handlers inside the results area (rebound after every swap).
@@ -287,7 +287,8 @@ function empActionsMenu(btn, id) {
   const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const item = (act, label, paths, cls = '') =>
     `<button type="button" class="emp-menu-item ${cls}" role="menuitem" data-act="${act}">${icon(paths)}${label}</button>`;
-  // Role matrix (fix #22): Admin views + deletes (inactive) only;
+  // Role matrix (fix #22): Admin views + deletes only (fix #45: active
+  // or inactive, with a permanent-delete confirm listing the counts);
   // edit/deactivate/QR are Superuser actions.
   menu.innerHTML = `
     ${item('profile', 'View Employee Profile', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>')}
@@ -300,7 +301,7 @@ function empActionsMenu(btn, id) {
     ${isSuper() ? item('toggle', emp.active ? 'Deactivate Employee' : 'Reactivate Employee',
       emp.active ? '<circle cx="12" cy="12" r="9"/><path d="m5.5 5.5 13 13"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
       emp.active ? 'danger' : 'ok') : ''}
-    ${emp.active ? '' : item('delete', 'Delete Employee', '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>', 'danger')}`;
+    ${item('delete', 'Delete Employee', '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>', 'danger')}`;
   document.body.appendChild(menu);
   empMenuEl = menu; empMenuBtn = btn;
   btn.setAttribute('aria-expanded', 'true');
@@ -398,7 +399,7 @@ function employeeProfileModal(id) {
               dayBlocks.map(b => `${blockTimeLabel(b.start_time)}–${blockTimeLabel(b.end_time)}`).join(', ') : '';
           }).filter(Boolean).join('<br>') + `<br><b>${esc(classBlocksSummary(e))}</b>`
         : 'No declared class schedule') : ''}
-      ${detail('Account', e.account_username ? esc(e.account_username) : 'No account')}
+      ${isSuper() ? detail('Account', e.account_username ? esc(e.account_username) : 'No account') : ''}
       ${detail('QR Code', e.has_qr ? (e.qr_viewable ? 'Issued · viewable' : 'Issued') : 'None')}
       ${created ? detail('Added', created) : ''}
     </div>
@@ -442,14 +443,38 @@ async function attendanceHistoryModal(id) {
     if (body) body.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
-// Permanent delete (fix #8): inactive only, backend refuses when history
-// or a linked account exists. Strong confirm naming the employee.
+// Permanent delete (fix #45): active or inactive, history included.
+// The confirm lists exactly what will be removed (counts from the
+// delete-preview endpoint) so the permanent part is never a surprise.
 async function deleteEmployee(id) {
   const emp = empById[id];
   if (!emp) return;
+  let preview;
+  try { preview = await api(`/api/employees/${id}/delete-preview`); }
+  catch (e) { toast(e.message); return; }
+  if (!preview.can_delete) { toast(preview.blocker || 'This employee cannot be deleted.'); return; }
+  const c = preview.counts || {};
+  const lines = [
+    `${emp.name} (${emp.employee_no}) will be permanently deleted. This cannot be undone.`,
+    '',
+    'Also permanently deleted:',
+    `• Attendance logs: ${c.attendance_logs || 0}`,
+    `• Guard duty sessions: ${c.guard_sessions || 0}`,
+    `• Leave records: ${c.leave_records || 0} (balances: ${c.leave_balances || 0})`,
+    `• Class schedule blocks: ${c.class_blocks || 0}`,
+    `• QR code: ${c.qr ? 'yes' : 'none'}`,
+  ];
+  if (preview.account_action === 'delete') {
+    lines.push(`• Linked account${preview.account_username ? ' (' + preview.account_username + ')' : ''}: deleted`);
+  } else if (preview.account_action === 'unlink') {
+    lines.push(`• Linked account${preview.account_username ? ' (' + preview.account_username + ')' : ''}: kept, only unlinked`);
+  }
+  if (c.recorded_logs) {
+    lines.push('', `Logs this guard recorded for other employees (${c.recorded_logs}) are kept; only the guard name is removed from them.`);
+  }
   const ok = await confirmDialog({
     title: 'Delete employee permanently?',
-    message: `${emp.name} (${emp.employee_no}) will be permanently deleted, including their QR code and account. This cannot be undone. Employees with attendance history cannot be deleted.`,
+    message: lines.join('\n'),
     confirmText: 'Delete Permanently', danger: true });
   if (!ok) return;
   try {
@@ -458,6 +483,7 @@ async function deleteEmployee(id) {
     go('employees'); // backend clamps the page if the last row was removed
   } catch (e) { toast(e.message); }
 }
+
 function showModal(html, wide) {
   $('#modal').innerHTML = `<div class="confirm" style="display:flex" onclick="if(event.target===this)hideModal()">
     <div class="modal-card${wide ? ' wide-modal' : ''}">${html}</div></div>`;
@@ -542,11 +568,11 @@ async function employeeModal(e, startTab) {
       <div id="fClassEditor"></div>
       <button type="button" class="ghost mini" id="fClassCopyMon" style="margin-top:8px">Copy Monday to Tue–Sat</button>
     </div>
-    <div class="field"><label>Account</label>
+    ${isSuper() ? `<div class="field"><label>Account</label>
       <p class="small" style="margin:0">${isEdit && e.account_username
         ? `Username <b>${esc(e.account_username)}</b> · ${roleLabel(e.account_role)}`
         : 'No account. Accounts are created manually in Settings → Accounts (Create Account + link to this employee).'}</p>
-    </div>
+    </div>` : ''}
     <div class="row" style="margin-top:8px"><button class="ghost" onclick="hideModal()">Cancel</button>
     <button class="btn" id="empSave">${isEdit ? 'Save Changes' : 'Save Employee'}</button></div>
     </div>

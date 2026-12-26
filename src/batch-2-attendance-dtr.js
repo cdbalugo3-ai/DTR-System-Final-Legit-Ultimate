@@ -396,10 +396,14 @@ async function dtrSheets(sel) {
       if (logsByEmp.has(log.employee_id)) logsByEmp.get(log.employee_id).push(log);
     }
   }
-  const sheets = emps.map(emp => ({
-    ...computeRange(emp, sel.from, sel.to, logsByEmp.get(emp.id) || [], c),
-    period: sel.period, period_label: sel.isRange ? rangeLabel(sel.from, sel.to) : periodLabel(sel.month, sel.period),
-  }));
+  const sheets = emps.map(emp => {
+    const sheet = computeRange(emp, sel.from, sel.to, logsByEmp.get(emp.id) || [], c);
+    // Fix #45: account metadata is Superuser-only and DTR never needs
+    // it — strip from every sheet employee (Admin generates DTR too).
+    const { account_id, account_username, account_role, account_active, ...pubEmp } = sheet.employee;
+    return { ...sheet, employee: pubEmp,
+      period: sel.period, period_label: sel.isRange ? rangeLabel(sel.from, sel.to) : periodLabel(sel.month, sel.period) };
+  });
   return { sheets };
 }
 

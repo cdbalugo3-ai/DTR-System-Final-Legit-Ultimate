@@ -69,8 +69,9 @@ router.delete('/api/departments/:id', auth, adminOnly, wrap(async (req, res) => 
 // ---------- positions ----------
 // Dropdown source for the Add/Edit Employee modal. Employee records keep
 // storing the position name as text; this table is the managed list.
-// Fix #18: Settings can rename (employee records follow) and delete
-// unused positions, so typos from the modal are fixable.
+// Fix #18: Settings can rename (employee records follow). Fix #45:
+// Superuser can delete any position; assigned employees' position
+// text is cleared to blank instead of blocking the delete.
 async function ensurePosition(name) {
   const clean = cleanName(name);
   if (!clean) return null;
@@ -115,12 +116,14 @@ router.delete('/api/positions/:id', auth, adminOnly, wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM positions WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Position not found.');
   const used = await q(`SELECT COUNT(*) AS c FROM employees WHERE lower(COALESCE(position,''))=lower($1)`, [cur.rows[0].name]);
-  if (Number(used.rows[0].c) > 0) {
-    return err(res, 409, `Position still used by ${used.rows[0].c} employee(s). Rename it or change their position first.`);
+  const cleared = Number(used.rows[0].c);
+  if (cleared > 0) {
+    await q(`UPDATE employees SET position=NULL WHERE lower(COALESCE(position,''))=lower($1)`, [cur.rows[0].name]);
   }
   await q(`DELETE FROM positions WHERE id=$1`, [req.params.id]);
-  await audit(req.user.username, 'position_delete', cur.rows[0].name);
-  res.json({ ok: true });
+  await audit(req.user.username, 'position_delete',
+    `${cur.rows[0].name}${cleared ? ` (position cleared for ${cleared} employee(s))` : ''}`);
+  res.json({ ok: true, cleared_employees: cleared });
 }));
 
 // ---------- employees ----------
@@ -133,6 +136,14 @@ function photoInvalid(photo) {
 }
 // Employee number goes inside the QR payload (SMCHLI:DTR:<no>:<token>),
 // so it must never contain ':' or whitespace (fix #40).
+// Fix #45: account metadata is Superuser-only. Admin (and a Superuser
+// previewing as Admin) never receives account fields in employee
+// payloads — the Employees Account column is hidden for them too.
+function publicEmployee(req, emp) {
+  if (!emp || (req.user && req.user.role === 'superuser')) return emp;
+  const { account_id, account_username, account_role, account_active, ...pub } = emp;
+  return pub;
+}
 const EMP_NO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 function employeeFieldsInvalid(e) {
   if (!EMP_NO_RE.test(e.employee_no)) {
@@ -225,7 +236,7 @@ router.get('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
     LEFT JOIN qr_credentials qc ON qc.employee_id=e.id
     LEFT JOIN schedules s ON s.id=e.schedule_id
     LEFT JOIN users u ON u.employee_id=e.id ORDER BY e.name`);
-  let rows = await attachClassBlocks(r.rows.map(withSchedule));
+  let rows = (await attachClassBlocks(r.rows.map(withSchedule))).map(e => publicEmployee(req, e));
   // ?lite=1 selects without the photo column at SQL level (fix #40) —
   // pickers/bulk lists never show photos.
   const { search, department_id, type, status } = req.query;
@@ -275,7 +286,7 @@ router.post('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
   // Settings -> Accounts (Create Account + link) only.
   await saveClassBlocks(r.rows[0].id, classBlocks.blocks);
   await audit(req.user.username, 'employee_create', `${e.employee_no} ${e.name}`);
-  res.json(await getEmployee(r.rows[0].id));
+  res.json(publicEmployee(req, await getEmployee(r.rows[0].id)));
 }));
 router.put('/api/employees/:id', auth, adminOnly, wrap(async (req, res) => {
   const cur = await getEmployee(req.params.id);
@@ -337,7 +348,7 @@ router.put('/api/employees/:id', auth, adminOnly, wrap(async (req, res) => {
       await audit(req.user.username, 'qr_reissue_number_change', `${cur.employee_no} -> ${e.employee_no}`);
     }
   }
-  res.json(await getEmployee(req.params.id));
+  res.json(publicEmployee(req, await getEmployee(req.params.id)));
 }));
 router.post('/api/employees/:id/active', auth, adminOnly, wrap(async (req, res) => {
   if (!req.body || typeof req.body.active !== 'boolean') {
@@ -347,7 +358,7 @@ router.post('/api/employees/:id/active', auth, adminOnly, wrap(async (req, res) 
   const r = await q(`UPDATE employees SET active=$1 WHERE id=$2 RETURNING *`, [active, req.params.id]);
   if (!r.rows.length) return err(res, 404, 'Employee not found.');
   await audit(req.user.username, active ? 'employee_reactivate' : 'employee_deactivate', r.rows[0].employee_no);
-  res.json(await getEmployee(req.params.id));
+  res.json(publicEmployee(req, await getEmployee(req.params.id)));
 }));
 
 // Recent attendance history for one employee (fix #8, ⋮ menu). Newest
@@ -376,45 +387,85 @@ router.get('/api/employees/:id/attendance', auth, recordsOnly, wrap(async (req, 
   });
 }));
 
-// Permanent delete (fix #8): deactivate-then-delete, and only when no
-// history would be destroyed. Attendance history is always preserved —
-// an employee with logs can never be deleted, only deactivated.
+// Permanent delete (fix #45): easy delete for Superuser/Admin
+// (recordsOnly, unchanged) — active or inactive, no deactivate-first
+// and no history block. Everything tied to the employee is removed:
+// own attendance logs, guard sessions, leave records/balances, class
+// blocks and QR. Logs this guard recorded for OTHER employees stay,
+// with the guard reference cleared. A linked Guard/User account is
+// deleted with the employee; a linked Admin/BOT Secretary/Superuser
+// account is only unlinked and kept. Two lockout guards remain: you
+// cannot delete your own linked employee, and you cannot delete the
+// employee linked to the last active Superuser account.
+async function employeeDeleteInfo(req, emp) {
+  const countOf = async (sql, params) => Number((await q(sql, params)).rows[0].c);
+  const linked = (await q(`SELECT id, username, role, active FROM users WHERE employee_id=$1`, [emp.id])).rows[0] || null;
+  const counts = {
+    attendance_logs: await countOf(`SELECT COUNT(*) AS c FROM attendance_logs WHERE employee_id=$1`, [emp.id]),
+    recorded_logs: await countOf(
+      `SELECT COUNT(*) AS c FROM attendance_logs WHERE guard_employee_id=$1 AND employee_id<>$1`, [emp.id]),
+    guard_sessions: await countOf(`SELECT COUNT(*) AS c FROM guard_sessions WHERE guard_employee_id=$1`, [emp.id]),
+    leave_records: await countOf(`SELECT COUNT(*) AS c FROM leave_records WHERE employee_id=$1`, [emp.id]),
+    leave_balances: await countOf(
+      `SELECT (SELECT COUNT(*) FROM leave_type_balances WHERE employee_id=$1)
+            + (SELECT COUNT(*) FROM leave_balances WHERE employee_id=$1) AS c`, [emp.id]),
+    class_blocks: await countOf(`SELECT COUNT(*) AS c FROM employee_class_blocks WHERE employee_id=$1`, [emp.id]),
+    qr: await countOf(`SELECT COUNT(*) AS c FROM qr_credentials WHERE employee_id=$1`, [emp.id]),
+  };
+  let blocker = null;
+  if (req.user.employee_id && Number(req.user.employee_id) === Number(emp.id)) {
+    blocker = 'You cannot delete your own linked employee record.';
+  } else if (linked && linked.role === 'superuser' && linked.active) {
+    const supers = await countOf(
+      `SELECT COUNT(*) AS c FROM users WHERE role='superuser' AND active=TRUE`, []);
+    if (supers <= 1) blocker = 'This employee is linked to the last active Superuser account and cannot be deleted.';
+  }
+  const accountAction = !linked ? 'none'
+    : ['guard', 'user'].includes(linked.role) ? 'delete' : 'unlink';
+  return { linked, counts, blocker, accountAction };
+}
+router.get('/api/employees/:id/delete-preview', auth, recordsOnly, wrap(async (req, res) => {
+  const emp = await getEmployee(req.params.id);
+  if (!emp) return err(res, 404, 'Employee not found.');
+  const info = await employeeDeleteInfo(req, emp);
+  res.json({
+    employee: { id: emp.id, employee_no: emp.employee_no, name: emp.name, active: emp.active },
+    counts: info.counts,
+    account_action: info.accountAction,
+    // Account identity stays Superuser-only (fix #45), even here.
+    ...(req.user.role === 'superuser' && info.linked
+      ? { account_username: info.linked.username, account_role: info.linked.role } : {}),
+    can_delete: !info.blocker,
+    blocker: info.blocker,
+  });
+}));
 router.delete('/api/employees/:id', auth, recordsOnly, wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
-  if (emp.active) return err(res, 409, 'Deactivate the employee first before deleting.');
-  const countOf = async (sql, params) => Number((await q(sql, params)).rows[0].c);
-  const ownLogs = await countOf(`SELECT COUNT(*) AS c FROM attendance_logs WHERE employee_id=$1`, [emp.id]);
-  if (ownLogs > 0) return err(res, 409,
-    'This employee has attendance history, which is preserved and cannot be deleted. Keep them deactivated instead.');
-  // A manually linked Guard/User account is removed with the employee.
-  // A linked BOT Secretary account is only unlinked (fix #41) — the
-  // role is independent of the employee record. Only a linked
-  // Admin/Superuser account blocks.
-  const linkedAdmin = await countOf(
-    `SELECT COUNT(*) AS c FROM users WHERE employee_id=$1 AND role IN ('admin','superuser')`, [emp.id]);
-  if (linkedAdmin > 0) return err(res, 409,
-    'This employee is linked to an Admin/Superuser account, which cannot be deleted this way.');
-  // Guard duty history / logs they recorded for others also block delete
-  // (and would otherwise fail on the foreign keys).
-  const guardHistory = await countOf(
-    `SELECT (SELECT COUNT(*) FROM guard_sessions WHERE guard_employee_id=$1)
-          + (SELECT COUNT(*) FROM attendance_logs WHERE guard_employee_id=$1) AS c`, [emp.id]);
-  if (guardHistory > 0) return err(res, 409,
-    'This employee has guard duty history, which is preserved and cannot be deleted. Keep them deactivated instead.');
-  const leaveRows = await countOf(
-    `SELECT (SELECT COUNT(*) FROM leave_records WHERE employee_id=$1)
-          + (SELECT COUNT(*) FROM leave_type_balances WHERE employee_id=$1)
-          + (SELECT COUNT(*) FROM leave_balances WHERE employee_id=$1) AS c`, [emp.id]);
-  if (leaveRows > 0) return err(res, 409,
-    'This employee has leave records/balances, which are preserved and cannot be deleted. Keep them deactivated instead.');
-  await q(`UPDATE users SET employee_id=NULL, token_version=token_version+1 WHERE employee_id=$1 AND role='secretary'`, [emp.id]);
+  const info = await employeeDeleteInfo(req, emp);
+  if (info.blocker) return err(res, 409, info.blocker);
+  const c = info.counts;
+  // Other employees' logs survive; only the guard reference goes.
+  await q(`UPDATE attendance_logs SET guard_employee_id=NULL
+    WHERE guard_employee_id=$1 AND employee_id<>$1`, [emp.id]);
+  await q(`DELETE FROM attendance_logs WHERE employee_id=$1`, [emp.id]);
+  await q(`DELETE FROM guard_sessions WHERE guard_employee_id=$1`, [emp.id]);
+  await q(`DELETE FROM leave_records WHERE employee_id=$1`, [emp.id]);
+  await q(`DELETE FROM leave_type_balances WHERE employee_id=$1`, [emp.id]);
+  await q(`DELETE FROM leave_balances WHERE employee_id=$1`, [emp.id]);
   await q(`DELETE FROM employee_class_blocks WHERE employee_id=$1`, [emp.id]);
-  await q(`DELETE FROM users WHERE employee_id=$1 AND role IN ('guard','user')`, [emp.id]);
+  if (info.accountAction === 'unlink') {
+    await q(`UPDATE users SET employee_id=NULL, token_version=token_version+1 WHERE employee_id=$1`, [emp.id]);
+  } else if (info.accountAction === 'delete') {
+    await q(`DELETE FROM users WHERE employee_id=$1`, [emp.id]);
+  }
   await q(`DELETE FROM qr_credentials WHERE employee_id=$1`, [emp.id]);
   await q(`DELETE FROM employees WHERE id=$1`, [emp.id]);
-  await audit(req.user.username, 'employee_delete', `${emp.employee_no} ${emp.name}`);
-  res.json({ ok: true });
+  await audit(req.user.username, 'employee_delete',
+    `${emp.employee_no} ${emp.name} (logs ${c.attendance_logs}, guard sessions ${c.guard_sessions}, ` +
+    `leave records ${c.leave_records}, class blocks ${c.class_blocks}, QR ${c.qr}, ` +
+    `account ${info.accountAction}${info.linked ? ' ' + info.linked.username : ''})`);
+  res.json({ ok: true, counts: c, account_action: info.accountAction });
 }));
 
 // CSV import: header employee_no,name,department,type,schedule,position,class_schedule
@@ -505,7 +556,7 @@ router.put('/api/employees/:id/class-schedule', auth, recordsOnly, wrap(async (r
   await saveClassBlocks(emp.id, out.blocks);
   await audit(req.user.username, 'class_schedule_declare',
     `${emp.employee_no} ${emp.name}: ${out.blocks.length} block(s)`);
-  res.json(await getEmployee(emp.id));
+  res.json(publicEmployee(req, await getEmployee(emp.id)));
 }));
 // Part-time schedule CSV upload (fix #23): simple rows
 // employee_no,day,start,end — replaces the declared schedule for each

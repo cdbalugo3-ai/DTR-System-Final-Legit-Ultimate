@@ -457,7 +457,7 @@ async function renderSettings() {
       <div class="feed set-feed" data-set-feed="positions">${positions.length ? positions.map(x => `
         <div class="set-row"><div class="set-row-main"><b>${esc(x.name)}</b><span>${countLabel(x)}</span></div>
         ${setMenu(`<button onclick="renamePosition(${x.id})">Rename</button>
-          <button ${x.employee_count ? 'disabled title="Still used by employees — change their position first"' : `onclick="deletePosition(${x.id})"`}>Delete</button>`)}
+          <button onclick="deletePosition(${x.id})">Delete</button>`)}
         </div>`).join('')
         : '<div class="empty">No positions yet.</div>'}</div></div>
     <div ${secAttrs('setLeave')}>${leaveSectionHtml(leave, false)}</div>
@@ -798,12 +798,20 @@ async function renamePosition(id) {
 }
 async function deletePosition(id) {
   const x = posById[id];
+  const used = x ? Number(x.employee_count || 0) : 0;
   const ok = await confirmDialog({ title: 'Delete position?',
-    message: `Delete "${x ? x.name : ''}" from the dropdown list? This only works if no employee uses it.`,
+    message: used
+      ? `Delete "${x.name}" from the dropdown list? ${used} employee(s) currently use it — their position will be cleared to blank.`
+      : `Delete "${x ? x.name : ''}" from the dropdown list? No employee uses it.`,
     confirmText: 'Delete Position', danger: true });
   if (!ok) return;
-  try { await api(`/api/positions/${id}`, { method: 'DELETE' }); toast('Position deleted.'); refreshSettings(); }
-  catch (e) { toast(e.message); }
+  try {
+    const out = await api(`/api/positions/${id}`, { method: 'DELETE' });
+    toast(out.cleared_employees
+      ? `Position deleted — cleared for ${out.cleared_employees} employee(s).`
+      : 'Position deleted.');
+    refreshSettings();
+  } catch (e) { toast(e.message); }
 }
 async function toggleUser(id, active) {
   const u = userById[id];

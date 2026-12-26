@@ -846,3 +846,19 @@ DTR/CSV, role blocking, holidays).
   endpoint exists. UI wording is **Log in / Log out** everywhere
   (button, headings, errors); first-open setup stays Create
   Superuser account. Build id `2026-12-21-fix44` in both Batch 0.
+- Fix #45 (easy delete + Accounts privacy + position delete): Delete
+  Employee works active or inactive with history — confirm lists the
+  counts (attendance logs, guard sessions, leave records/balances,
+  class blocks, QR) from `GET /api/employees/:id/delete-preview`, then
+  cascades all of them. Logs a guard recorded for other employees are
+  kept with the guard reference cleared. Linked Guard/User account is
+  deleted with the employee; linked Admin/BOT Secretary/Superuser is
+  unlinked and kept. Own linked employee and the last active
+  Superuser's linked employee cannot be deleted. Delete roles are
+  unchanged (Superuser + Admin). The Employees Account column (and
+  profile/modal account line) is Superuser-only, and employee API
+  payloads omit account fields entirely for non-Superusers. Settings
+  Positions: Superuser can delete any position (Admin 403, no button
+  in Admin's view-only Settings); assigned employees' position text
+  is cleared to blank, with the count in the confirm + audit.
+  Build id `2026-12-21-fix45` in both Batch 0 files.

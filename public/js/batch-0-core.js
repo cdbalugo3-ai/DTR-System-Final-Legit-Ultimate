@@ -14,7 +14,7 @@ let camStream = null, camTimer = null, scanBusy = false;
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix44';
+const EXPECTED_BUILD = '2026-12-21-fix45';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -174,7 +174,7 @@ function showDialog(html) {
 function closeDialog() { $('#dialog').innerHTML = ''; }
 function confirmDialog({ title, message, confirmText = 'Confirm', danger = false }) {
   return new Promise(resolve => {
-    showDialog(`<h3>${esc(title)}</h3><p class="sub" style="margin-bottom:22px">${esc(message)}</p>
+    showDialog(`<h3>${esc(title)}</h3><p class="sub" style="margin-bottom:22px;white-space:pre-line">${esc(message)}</p>
       <div class="row"><button class="ghost" id="dlgCancel">Cancel</button>
       <button class="btn" id="dlgOk" ${danger ? 'style="background:var(--red)"' : ''}>${esc(confirmText)}</button></div>`);
     const done = v => { closeDialog(); resolve(v); };
