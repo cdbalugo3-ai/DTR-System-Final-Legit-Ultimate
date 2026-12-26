@@ -276,9 +276,9 @@ function accountRowHtml(u) {
     <div class="set-row-main"><b>${esc(u.username)}${me && u.id === me.id ? ' (you)' : ''}</b>
     <span>${esc(meta || 'No linked employee')}</span></div>
     ${setMenu(`
-      ${u.role !== 'superuser' && !(me && u.id === me.id) ? `<label>Role</label>
+      ${!(me && u.id === me.id) ? `<label>Role</label>
         <select aria-label="Role for ${esc(u.username)}" onchange="changeUserRole(${u.id},this)">
-          ${['admin', 'secretary', 'guard', 'user'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
+          ${['superuser', 'admin', 'secretary', 'guard', 'user'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
         </select>` : ''}
       ${u.employee_id
         ? `<button onclick="linkAccountModal(${u.id})">Change Link</button>${['admin', 'secretary', 'superuser'].includes(u.role) ? `<button onclick="unlinkAccount(${u.id})">Unlink</button>` : ''}`
@@ -809,8 +809,8 @@ async function toggleUser(id, active) {
   const u = userById[id];
   const ok = await confirmDialog({
     title: active ? 'Activate account?' : 'Deactivate account?',
-    message: active ? `${u ? u.username : 'This account'} will be able to sign in again.`
-      : `${u ? u.username : 'This account'} will be signed out everywhere and cannot sign in.`,
+    message: active ? `${u ? u.username : 'This account'} will be able to log in again.`
+      : `${u ? u.username : 'This account'} will be logged out everywhere and cannot log in.`,
     confirmText: active ? 'Activate' : 'Deactivate', danger: !active });
   if (!ok) return;
   try { await api(`/api/users/${id}/active`, { method: 'POST', body: { active } }); refreshSettings(); }
@@ -831,8 +831,8 @@ function resetPwModal(id) {
   const username = u ? u.username : '';
   const enabling = u && !u.login_enabled;
   showModal(`<h3>${enabling ? 'Set Password' : 'Reset Password'}</h3><p class="sub">Account: ${esc(username)}${enabling
-    ? ' — no password set yet; setting one lets them sign in (role permitting).'
-    : ' — they will be signed out everywhere.'}</p>
+    ? ' — no password set yet; setting one lets them log in (role permitting).'
+    : ' — they will be logged out everywhere.'}</p>
     <div class="err" id="pwErr"></div>
     ${pwField('newPw', 'New Password')}${pwField('newPw2', 'Confirm New Password')}
     <div class="row"><button class="ghost" onclick="hideModal()">Cancel</button>
@@ -849,7 +849,7 @@ function resetPwModal(id) {
   }, 'Saving…');
 }
 function changePwModal() {
-  showModal(`<h3>Change My Password</h3><p class="sub">Other sessions will be signed out; this one stays.</p>
+  showModal(`<h3>Change My Password</h3><p class="sub">Other sessions will be logged out; this one stays.</p>
     <div class="err" id="cpErr"></div>
     ${pwField('cpCurrent', 'Current Password')}${pwField('cpNew', 'New Password')}${pwField('cpNew2', 'Confirm New Password')}
     <div class="row"><button class="ghost" onclick="hideModal()">Cancel</button>
@@ -871,8 +871,10 @@ async function changeUserRole(id, sel) {
   const u = userById[id];
   const role = sel.value;
   const ok = await confirmDialog({ title: 'Change account role?',
-    message: `${u ? u.username : 'This account'} will become ${roleLabel(role)} and be signed out everywhere.`,
-    confirmText: 'Change Role' });
+    message: `${u ? u.username : 'This account'} will become ${roleLabel(role)} and be logged out everywhere.` +
+      (role === 'superuser' ? ' WARNING: Superuser has FULL ACCESS to everything, including accounts and settings.' : '') +
+      (u && u.role === 'superuser' && role !== 'superuser' ? ' They will lose full access.' : ''),
+    confirmText: 'Change Role', danger: role === 'superuser' });
   if (!ok) { refreshSettings(); return; }
   try {
     await api(`/api/users/${id}/role`, { method: 'PUT', body: { role } });
@@ -885,7 +887,7 @@ async function changeUserRole(id, sel) {
 // Employees without an account are listed first.
 function addUserModal(prefillEmployeeId) {
   const emps = window._linkableEmps || [];
-  showModal(`<h3>Create Account</h3><p class="sub">Link the account to an existing employee (required for Guard/User, optional for Admin/BOT Secretary). Superuser cannot be created here. BOT Secretary = Attendance view only. User = QR only, no system access.</p>
+  showModal(`<h3>Create Account</h3><p class="sub">Link the account to an existing employee (required for Guard/User, optional for Superuser/Admin/BOT Secretary). Superuser = FULL ACCESS to everything. BOT Secretary = Attendance view only. User = QR only, no system access.</p>
     <div class="err" id="userErr"></div>
     <div class="field"><label>Username</label><input id="uName" maxlength="32" placeholder="letters, numbers, . _ -"></div>
     ${pwField('uPass', 'Password')}${pwField('uPass2', 'Confirm Password')}
@@ -894,6 +896,7 @@ function addUserModal(prefillEmployeeId) {
       <option value="guard">Guard (scan terminal)</option>
       <option value="admin">Admin (limited records)</option>
       <option value="secretary">BOT Secretary (Attendance view only)</option>
+      <option value="superuser">Superuser (full access)</option>
     </select></div>
     <div class="field"><label>Link to Employee</label>
       <input id="uEmpSearch" placeholder="Search name or employee number" autocomplete="off">
@@ -910,15 +913,15 @@ function addUserModal(prefillEmployeeId) {
       (!term || e.name.toLowerCase().includes(term) ||
         e.employee_no.toLowerCase().includes(term)));
     $('#uEmp').innerHTML =
-      (['admin','secretary'].includes(role) ? '<option value="">— No linked employee —</option>' : '') +
+      (['superuser','admin','secretary'].includes(role) ? '<option value="">— No linked employee —</option>' : '') +
       list.map(e => `<option value="${e.id}" ${e.has_account ? 'disabled' : ''}
         ${String(prefillEmployeeId) === String(e.id) ? 'selected' : ''}>${esc(e.name)} (${esc(e.employee_no)}) · ${typeLabel(e.type)}${e.department ? ' · ' + esc(e.department) : ''}${e.active ? '' : ' · Inactive'}${e.has_account ? ' · has account ' + esc(e.account_username) : ' · no account'}</option>`).join('') ||
       '<option value="">No employees match</option>';
     if (prefillEmployeeId && list.some(e => String(e.id) === String(prefillEmployeeId) && !e.has_account)) {
       $('#uEmp').value = prefillEmployeeId;
     }
-    $('#uEmpHint').textContent = ['admin','secretary'].includes(role)
-      ? roleLabel(role) + ' link is optional. Employees without an account are listed first.'
+    $('#uEmpHint').textContent = ['superuser','admin','secretary'].includes(role)
+      ? roleLabel(role) + ' link is optional.' + (role === 'superuser' ? ' WARNING: Superuser has FULL ACCESS.' : '') + ' Employees without an account are listed first.'
       : 'Employees without an account are listed first; those with an account cannot be linked again.';
   };
   $('#uRole').onchange = renderEmps;
@@ -929,8 +932,14 @@ function addUserModal(prefillEmployeeId) {
     const fail = msg => { errBox.textContent = msg; errBox.style.display = 'block'; };
     if ($('#uPass').value !== $('#uPass2').value) return fail('Passwords do not match.');
     const empVal = $('#uEmp').value;
-    if (!['admin','secretary'].includes($('#uRole').value) && !empVal) {
+    if (!['superuser','admin','secretary'].includes($('#uRole').value) && !empVal) {
       return fail('Link this account to an existing employee first.');
+    }
+    if ($('#uRole').value === 'superuser') {
+      const ok = await confirmDialog({ title: 'Create Superuser account?',
+        message: 'WARNING: ' + $('#uName').value + ' will have FULL ACCESS to everything, including accounts, settings, and records. Continue?',
+        confirmText: 'Create Superuser', danger: true });
+      if (!ok) return;
     }
     try {
       await api('/api/users', { method: 'POST', body: {
@@ -1020,7 +1029,7 @@ async function unlinkAccount(id) {
   const self = me && u && u.id === me.id;
   const ok = await confirmDialog({ title: 'Unlink account?',
     message: `${u ? u.username : 'This account'} will no longer be linked to ${u && u.employee_name ? u.employee_name : 'an employee'}.` +
-      (self ? ' This is YOUR account — you stay signed in as Superuser, but your employee record will show No account.' : ' They will be signed out everywhere.'),
+      (self ? ' This is YOUR account — you stay logged in as Superuser, but your employee record will show No account.' : ' They will be logged out everywhere.'),
     confirmText: 'Unlink', danger: true });
   if (!ok) return;
   try {
@@ -1064,7 +1073,7 @@ function beep(ok) {
 }
 $('#openTerminalBtn').onclick = () => openTerminal(false);
 // Admin must re-enter their password to leave the terminal (it may be
-// unattended at the gate). Guard exit still signs the guard out.
+// unattended at the gate). Guard exit still logs the guard out.
 function verifyAdminPassword() {
   return new Promise(resolve => {
     showDialog(`<h3>Exit Scan Terminal</h3><p class="sub">Enter your Superuser password to return to the dashboard.</p>

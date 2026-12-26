@@ -66,7 +66,7 @@ Note: Render's free plan sleeps when idle; the first open after a while takes
    on the account row, or **Link Existing Account** beside an employee
    without an account), changed, or unlinked (Admin/Superuser only;
    Guard/User must stay linked). The Superuser can change roles there.
-3. **Scan Terminal** — light, elderly-friendly and fits one 100dvh screen (no page scroll; recent scans in a side panel, logbook as a popup): big AUTO / AM-PM Time In-Out buttons, centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback elsewhere; camera needs localhost or HTTPS), USB scanner captured automatically with no visible payload box (manual code behind a small link). Guard signs in (or Superuser opens the terminal), guard
+3. **Scan Terminal** — light, elderly-friendly and fits one 100dvh screen (no page scroll; recent scans in a side panel, logbook as a popup): big AUTO / AM-PM Time In-Out buttons, centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback elsewhere; camera needs localhost or HTTPS), USB scanner captured automatically with no visible payload box (manual code behind a small link). Guard logs in (or Superuser opens the terminal), guard
    scans their own QR first to check in on duty, then employees scan in/out.
    Light elderly-friendly screen: big AUTO / AM-PM Time In-Out buttons,
    centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback
@@ -836,3 +836,13 @@ DTR/CSV, role blocking, holidays).
   scopes leave/one-time-holiday loads to the viewed period (annual
   holidays always load). Dead CSS/code removed. Build id
   `2026-12-21-fix43` in both Batch 0 files.
+- Fix #44 (Superuser option + Log in wording): Create Account role
+  options include **Superuser (full access)** with a confirm warning;
+  only a Superuser can create one (endpoint already Superuser-only),
+  employee link optional, creation/role-grant audited as FULL ACCESS.
+  Role change can grant/remove Superuser for other accounts; own-role
+  change and own deactivation blocked (self lockout), demoting or
+  deactivating the last active Superuser blocked. No account-delete
+  endpoint exists. UI wording is **Log in / Log out** everywhere
+  (button, headings, errors); first-open setup stays Create
+  Superuser account. Build id `2026-12-21-fix44` in both Batch 0.

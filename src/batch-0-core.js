@@ -27,7 +27,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix43';
+const BUILD_ID = '2026-12-21-fix44';
 
 const router = express.Router();
 
@@ -271,10 +271,10 @@ const wrap = fn => (req, res) => fn(req, res).catch(e => {
 async function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
-  if (!token) return err(res, 401, 'Not signed in.');
+  if (!token) return err(res, 401, 'Not logged in.');
   let payload;
   try { payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }); }
-  catch (e) { return err(res, 401, 'Session expired. Please sign in again.'); }
+  catch (e) { return err(res, 401, 'Session expired. Please log in again.'); }
   // Fix #18: a JWT alone is not enough — deactivated accounts and
   // password resets (token_version bump) invalidate issued tokens at
   // once instead of letting them live out their 12h expiry.
@@ -287,7 +287,7 @@ async function auth(req, res, next) {
     // a linked Superuser/Admin is exempt so the school never locks itself out.
     if (!u || !u.active || Number(u.token_version || 0) !== Number(payload.tv || 0)
       || (!['superuser', 'admin', 'secretary'].includes(u.role) && u.employee_id && u.employee_active === false)) {
-      return err(res, 401, 'Session expired. Please sign in again.');
+      return err(res, 401, 'Session expired. Please log in again.');
     }
     // View-as preview (fix #22): a Superuser token may carry a preview
     // role; the effective role is the preview, real_role stays
@@ -453,7 +453,7 @@ router.post('/api/auth/setup', wrap(async (req, res) => {
   const ins = await q(`INSERT INTO users (username, password_hash, role)
     SELECT $1,$2,'superuser' WHERE NOT EXISTS (SELECT 1 FROM users WHERE role='superuser')
     RETURNING *`, [username, hash]);
-  if (!ins.rows.length) return err(res, 403, 'Superuser account already exists. Please sign in.');
+  if (!ins.rows.length) return err(res, 403, 'Superuser account already exists. Please log in.');
   await audit(username, 'setup', 'Created the first Superuser account');
   res.json({ token: signToken(ins.rows[0]), user: publicUser(ins.rows[0]) });
 }));
@@ -489,14 +489,14 @@ router.post('/api/auth/login', wrap(async (req, res) => {
 
 router.get('/api/me', auth, (req, res) => res.json({ user: req.user }));
 
-// Re-verify the signed-in admin's password (e.g. exiting the scan terminal).
+// Re-verify the logged-in admin's password (e.g. exiting the scan terminal).
 router.post('/api/auth/verify-password', auth, adminOnly, wrap(async (req, res) => {
   const { password } = req.body || {};
   if (!password) return err(res, 400, 'Password is required.');
   const key = `verify:${req.ip}:${req.user.id}`;
   if (loginBlocked(key)) return err(res, 429, 'Too many failed attempts. Try again in 15 minutes.');
   const r = await q(`SELECT * FROM users WHERE id=$1`, [req.user.id]);
-  if (!r.rows.length || !r.rows[0].active || !r.rows[0].password_hash) return err(res, 401, 'Session expired. Please sign in again.');
+  if (!r.rows.length || !r.rows[0].active || !r.rows[0].password_hash) return err(res, 401, 'Session expired. Please log in again.');
   const ok = await bcrypt.compare(password, r.rows[0].password_hash);
   if (!ok) { loginFailed(key); return err(res, 401, 'Wrong password.'); }
   loginFails.delete(key);

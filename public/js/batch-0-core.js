@@ -14,7 +14,7 @@ let camStream = null, camTimer = null, scanBusy = false;
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix43';
+const EXPECTED_BUILD = '2026-12-21-fix44';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -75,10 +75,10 @@ function expireSession() {
   needsSetup = false;
   $('#confirmField').style.display = 'none';
   $('#loginTitle').textContent = 'Welcome back';
-  $('#loginSub').textContent = 'Sign in with your Superuser, Admin, BOT Secretary, or Guard account.';
-  $('#loginBtn').textContent = 'Sign In';
+  $('#loginSub').textContent = 'Log in with your Superuser, Admin, BOT Secretary, or Guard account.';
+  $('#loginBtn').textContent = 'Log In';
   const errBox = $('#loginErr');
-  errBox.textContent = 'Session expired. Please sign in again.';
+  errBox.textContent = 'Session expired. Please log in again.';
   errBox.style.display = 'block';
   $('#login').style.display = 'flex';
 }
@@ -217,7 +217,7 @@ async function init() {
   if (needsSetup) {
     $('#loginTitle').textContent = 'Create Superuser account';
     $('#loginSub').textContent = 'First open — create the Superuser account (full access). No default password.';
-    $('#loginBtn').textContent = 'Create Superuser & Sign In';
+    $('#loginBtn').textContent = 'Create Superuser & Log In';
     $('#confirmField').style.display = 'block';
     $('#loginPass').autocomplete = 'new-password';
   }
@@ -233,7 +233,7 @@ async function init() {
     localStorage.removeItem('dtr_token'); localStorage.removeItem('dtr_user');
   }
   // Server unreachable (st === null): keep the stored session for a retry
-  // after signing in / reloading, but still show the login screen.
+  // after logging in / reloading, but still show the login screen.
   $('#login').style.display = 'flex';
 }
 let loginBusy = false;
@@ -258,8 +258,8 @@ $('#loginBtn').onclick = async () => {
       needsSetup = false;
       $('#confirmField').style.display = 'none';
       $('#loginTitle').textContent = 'Welcome back';
-      $('#loginSub').textContent = 'Sign in with your Superuser, Admin, BOT Secretary, or Guard account.';
-      label = 'Sign In';
+      $('#loginSub').textContent = 'Log in with your Superuser, Admin, BOT Secretary, or Guard account.';
+      label = 'Log In';
     }
     enterApp();
   } catch (e) { errBox.textContent = e.message; errBox.style.display = 'block'; }
@@ -422,7 +422,7 @@ if (sidebarToggleEl) sidebarToggleEl.onclick = () => {
   localStorage.setItem('dtr_sidebar_collapsed', next ? '1' : '0');
   applySidebarCollapsed();
 };
-// Account menu: Change My Password (Batch 3 modal) + labeled Logout.
+// Account menu: Change My Password (Batch 3 modal) + labeled Log out.
 function closeWhoMenu() {
   const m = $('#whoMenu'); if (m) m.hidden = true;
   const b = $('#whoMenuBtn'); if (b) b.setAttribute('aria-expanded', 'false');

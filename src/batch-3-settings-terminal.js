@@ -539,10 +539,12 @@ router.get('/api/users', auth, adminOnly, wrap(async (req, res) => {
   res.json(r.rows.sort((a, b) => (rank[a.role] ?? 3) - (rank[b.role] ?? 3)
     || a.username.localeCompare(b.username)));
 }));
-// Create Account + link to an existing employee (fix #22) — e.g. a
-// bulk-uploaded employee who needs a named account. Roles: Admin /
-// Guard / User / BOT Secretary (Superuser cannot be created here).
-// Guard/User must link an employee; Admin/BOT Secretary link optional.
+// Create Account + link to an existing employee (fix #22, fix #44
+// Superuser option) — e.g. a bulk-uploaded employee who needs a
+// named account. This endpoint is Superuser-only (adminOnly =
+// superOnly), so only a Superuser can create another Superuser.
+// Guard/User must link an employee; Superuser/Admin/BOT Secretary
+// link optional.
 router.get('/api/users/linkable-employees', auth, adminOnly, wrap(async (req, res) => {
   const r = await q(`SELECT e.id, e.employee_no, e.name, e.type, e.active,
       d.name AS department, u.username AS account_username, u.role AS account_role
@@ -563,11 +565,8 @@ router.post('/api/users', auth, adminOnly, wrap(async (req, res) => {
     return err(res, 400, 'Username must be 3–32 characters: letters, numbers, dot, dash, or underscore (no spaces).');
   }
   if (!validPassword(password)) return err(res, 400, 'Password must be 6–72 characters.');
-  if (role === 'superuser') {
-    return err(res, 400, 'A Superuser account cannot be created here. Create an Admin, Guard, or User account instead.');
-  }
-  if (!['admin', 'secretary', 'guard', 'user'].includes(role)) {
-    return err(res, 400, 'Role must be Admin, BOT Secretary, Guard, or User.');
+  if (!['superuser', 'admin', 'secretary', 'guard', 'user'].includes(role)) {
+    return err(res, 400, 'Role must be Superuser, Admin, BOT Secretary, Guard, or User.');
   }
   let emp = null;
   if (employee_id) {
@@ -592,9 +591,9 @@ router.post('/api/users', auth, adminOnly, wrap(async (req, res) => {
   const hash = await bcrypt.hash(password, 10);
   const r = await q(`INSERT INTO users (username, password_hash, role, employee_id, active)
     VALUES ($1,$2,$3,$4,$5) RETURNING id, username, role, active, employee_id`,
-    [username, hash, role, emp ? emp.id : null, ['admin','secretary'].includes(role) ? true : emp ? Boolean(emp.active) : true]);
+    [username, hash, role, emp ? emp.id : null, ['superuser','admin','secretary'].includes(role) ? true : emp ? Boolean(emp.active) : true]);
   await audit(req.user.username, 'user_create',
-    `${username} (${role})${emp ? ' linked to ' + emp.employee_no + ' ' + emp.name : ''}`);
+    `${username} (${role})${role === 'superuser' ? ' — FULL ACCESS' : ''}${emp ? ' linked to ' + emp.employee_no + ' ' + emp.name : ''}`);
   res.json(r.rows[0]);
 }));
 // Link / change-link / unlink an EXISTING account to an employee
@@ -647,21 +646,22 @@ router.put('/api/users/:id/link', auth, adminOnly, wrap(async (req, res) => {
     (role !== u.role ? `; role ${u.role} -> ${role}` : ''));
   res.json(r.rows[0]);
 }));
-// Role change (Superuser only): Admin/Guard/User; Superuser role can
-// neither be granted nor removed here.
+// Role change (Superuser only, fix #44): Superuser can be granted
+// and removed, but never on your own account (self lockout) and
+// never demoting the last active Superuser.
 router.put('/api/users/:id/role', auth, adminOnly, wrap(async (req, res) => {
   const role = req.body && req.body.role;
-  if (role === 'superuser') {
-    return err(res, 400, 'The Superuser role cannot be granted here.');
-  }
-  if (!['admin', 'secretary', 'guard', 'user'].includes(role)) {
-    return err(res, 400, 'Role must be Admin, BOT Secretary, Guard, or User.');
+  if (!['superuser', 'admin', 'secretary', 'guard', 'user'].includes(role)) {
+    return err(res, 400, 'Role must be Superuser, Admin, BOT Secretary, Guard, or User.');
   }
   const cur = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Account not found.');
   const u = cur.rows[0];
-  if (u.role === 'superuser') return err(res, 409, 'The Superuser account role cannot be changed.');
   if (String(req.user.id) === String(u.id)) return err(res, 400, 'You cannot change your own role.');
+  if (u.role === 'superuser' && role !== 'superuser' && u.active) {
+    const supers = await q(`SELECT COUNT(*) AS c FROM users WHERE role='superuser' AND active=TRUE`);
+    if (Number(supers.rows[0].c) <= 1) return err(res, 409, 'This is the last active Superuser account — it cannot be demoted.');
+  }
   if (role === 'guard' || role === 'user') {
     if (!u.employee_id) return err(res, 400,
       `${role === 'guard' ? 'Guard' : 'User'} accounts must be linked to an employee first.`);
@@ -675,7 +675,8 @@ router.put('/api/users/:id/role', auth, adminOnly, wrap(async (req, res) => {
   }
   const r = await q(`UPDATE users SET role=$1, token_version=token_version+1
     WHERE id=$2 RETURNING id, username, role, active, employee_id`, [role, u.id]);
-  await audit(req.user.username, 'user_role', `${u.username}: ${u.role} -> ${role}`);
+  await audit(req.user.username, 'user_role',
+    `${u.username}: ${u.role} -> ${role}${role === 'superuser' ? ' — FULL ACCESS' : ''}`);
   res.json(r.rows[0]);
 }));
 router.post('/api/users/:id/reset-password', auth, adminOnly, wrap(async (req, res) => {
