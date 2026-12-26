@@ -14,7 +14,7 @@ let camStream = null, camTimer = null, scanBusy = false;
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix45';
+const EXPECTED_BUILD = '2026-12-21-fix46';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -56,13 +56,64 @@ async function api(path, opts = {}) {
   // cached sheet, so Official/Logbook/Total Hours/Guard never show stale
   // data after log fixes, leave, holidays, schedules or employee edits
   // (previously only leave cleared it).
-  if ((opts.method || 'GET') !== 'GET' &&
+  const method = opts.method || 'GET';
+  if (method !== 'GET' &&
       /^\/api\/(attendance\/logs|employees|holidays|schedules|departments|positions|leave|scan|users)(\/|\?|$)/.test(path) &&
       typeof dtrClearGenerated === 'function') {
     dtrClearGenerated();
     if (typeof dtrEmployees !== 'undefined') dtrEmployees = null;
   }
+  // Fix #46 instant reflect: every successful change re-renders the
+  // visible page + sidebar badges right away — no manual refresh.
+  // Auth (login/setup/view-as/verify) re-renders through enterApp;
+  // QR print only swaps to the print page, so refreshing Employees
+  // there would clobber the cards about to be printed.
+  if (method !== 'GET' && !path.startsWith('/api/auth/') &&
+      path !== '/api/employees/qr/print') {
+    scheduleMutationRefresh();
+  }
   return data;
+}
+// Coalesced post-mutation refresh (fix #46). The short delay lets the
+// caller finish first (hide modal / toast / open result modal /
+// navigate), then the page behind it catches up. Filters, search,
+// page and scroll are preserved by the partial renderers; Settings
+// keeps its section + per-list search; DTR keeps its chooser state
+// (only its cached sheet/picker were dropped above).
+let mutationRefreshTimer = null;
+function scheduleMutationRefresh() {
+  if (!token || !me) return;
+  clearTimeout(mutationRefreshTimer);
+  mutationRefreshTimer = setTimeout(() => {
+    mutationRefreshTimer = null;
+    refreshAfterMutation().catch(() => { /* keep last good page */ });
+  }, 60);
+}
+async function refreshAfterMutation() {
+  if (!token || !me) return;
+  // Sidebar badges + guard dot always catch up, even with a modal
+  // open or the terminal up (the 30s tick pauses for both).
+  if (typeof refreshSidebar === 'function') refreshSidebar(true);
+  const term = $('#terminal');
+  if (term && term.style.display === 'flex') return; // terminal refreshes itself
+  if (!['superuser', 'admin', 'secretary'].includes(me.role)) return;
+  if (currentPage === 'dashboard' && typeof renderDashboard === 'function') {
+    await renderDashboard(true, true);
+  } else if (currentPage === 'employees' && $('#empResults') &&
+      typeof renderEmployees === 'function') {
+    // Partial: toolbar/search/filters/page stay; skipped on the QR
+    // print page (no #empResults) so cards are never clobbered.
+    await renderPage(() => renderEmployees({ partial: true }));
+  } else if (currentPage === 'attendance' && $('#attResults') &&
+      typeof renderAttendance === 'function') {
+    await renderPage(() => renderAttendance({ partial: true, force: true }));
+  } else if (currentPage === 'settings' && typeof renderSettings === 'function') {
+    await renderPage(renderSettings);
+  } else if (currentPage === 'activity' && typeof renderActivity === 'function') {
+    await renderPage(renderActivity);
+  }
+  // Generate DTR: chooser selections stay; generated sheet + picker
+  // cache were already invalidated in api().
 }
 function expireSession() {
   if (typeof dtrClearGenerated === 'function') dtrClearGenerated();
@@ -384,11 +435,13 @@ function startSidebarRefresh() {
   refreshSidebar();
   sidebarTimer = setInterval(refreshSidebar, 30000);
 }
-async function refreshSidebar() {
+async function refreshSidebar(force) {
   if (!token || !me || !['superuser', 'admin'].includes(me.role)) return;
-  if (document.hidden || modalOpen()) return;
+  // force = right after a mutation (fix #46): update badges even
+  // while a result modal is open or the terminal is up.
+  if (!force && (document.hidden || modalOpen())) return;
   const term = $('#terminal');
-  if (term && term.style.display && term.style.display !== 'none') return;
+  if (!force && term && term.style.display && term.style.display !== 'none') return;
   const seq = ++sidebarSeq;
   const forUser = me.id;
   try {

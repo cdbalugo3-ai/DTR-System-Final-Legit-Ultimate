@@ -80,6 +80,7 @@ async function renderAttendance(opts) {
   // toolbar, search focus and scroll stay put, no Loading blank.
   const silent = opts === true || Boolean(opts && opts.partial);
   const partial = Boolean((opts === true || (opts && opts.partial)) && $('#attResults'));
+  const force = Boolean(opts && opts.force); // fix #46 post-mutation
   const seq = ++attRenderSeq;
   if (!attFilter.date) attFilter.date = todayStr();
   const scrollY = silent ? window.scrollY : 0;
@@ -88,8 +89,9 @@ async function renderAttendance(opts) {
     page: attPage, per_page: attPerPage, sort: attSort.key, dir: attSort.dir });
   const out = await api('/api/attendance?' + qs);
   if (seq !== attRenderSeq) return; // a newer render superseded this one
-  // A silent refresh must not clobber a page/modal moved to mid-fetch.
-  if (silent && (currentPage !== 'attendance' || modalOpen())) return;
+  // A silent refresh must not clobber a page/modal moved to mid-fetch;
+  // force (right after a log change) updates the table behind the modal.
+  if (silent && (currentPage !== 'attendance' || (!force && modalOpen()))) return;
   attUpdatedAt = new Date();
   attRowsById = {};
   out.rows.forEach(r => attRowsById[r.employee.id] = r.employee);

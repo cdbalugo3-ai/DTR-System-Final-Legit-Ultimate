@@ -635,14 +635,32 @@ function decryptPayload(enc) {
   decipher.setAuthTag(Buffer.from(tag, 'base64'));
   return Buffer.concat([decipher.update(Buffer.from(ct, 'base64')), decipher.final()]).toString('utf8');
 }
-async function issueQr(emp) {
+async function issueQr(emp, onlyMissing = false) {
   const token = crypto.randomBytes(24).toString('hex');
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   const payload = `SMCHLI:DTR:${emp.employee_no}:${token}`;
-  await q(`INSERT INTO qr_credentials (employee_id, token_hash, payload_enc) VALUES ($1,$2,$3)
-           ON CONFLICT (employee_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,
-             payload_enc=EXCLUDED.payload_enc, created_at=now()`,
-    [emp.id, hash, encryptPayload(payload)]);
+  // Bulk Create (fix #46) is insert-only: "never regenerate an
+  // existing QR", even for legacy cards whose payload cannot be
+  // viewed. Pre-check + plain INSERT (pg-mem honors neither
+  // ON CONFLICT DO NOTHING nor INSERT..SELECT..WHERE NOT EXISTS);
+  // the UNIQUE(employee_id) backstop turns an overlapping bulk run
+  // into a caught duplicate, never an overwrite. Null = exists.
+  if (onlyMissing) {
+    const existing = await q(
+      `SELECT id FROM qr_credentials WHERE employee_id=$1`, [emp.id]);
+    if (existing.rows.length) return null;
+  }
+  try {
+    await q(onlyMissing
+      ? `INSERT INTO qr_credentials (employee_id, token_hash, payload_enc) VALUES ($1,$2,$3)`
+      : `INSERT INTO qr_credentials (employee_id, token_hash, payload_enc) VALUES ($1,$2,$3)
+         ON CONFLICT (employee_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,
+           payload_enc=EXCLUDED.payload_enc, created_at=now()`,
+      [emp.id, hash, encryptPayload(payload)]);
+  } catch (e) {
+    if (onlyMissing && (e.code === '23505' || /duplicate|unique/i.test(e.message || ''))) return null;
+    throw e;
+  }
   const qrDataUrl = await QRCode.toDataURL(payload, { width: 320, margin: 1 });
   return { employee: emp, payload, qrDataUrl };
 }
@@ -675,6 +693,67 @@ router.post('/api/employees/:id/qr', auth, adminOnly, wrap(async (req, res) => {
   const out = await issueQr(emp);
   await audit(req.user.username, 'qr_issue', emp.employee_no);
   res.json(out);
+}));
+// Bulk Create QR (fix #46): issue QRs ONLY to active employees who
+// have none yet. Existing QRs — viewable or legacy — are skipped and
+// never regenerated, so printed cards keep working. The UI sends ids
+// in chunks (progress bar); all_active_missing is the one-shot form.
+// Superuser only, same as every other QR endpoint (adminOnly).
+router.post('/api/employees/qr/bulk-create', auth, adminOnly, wrap(async (req, res) => {
+  let ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+  const allMissing = Boolean(req.body && req.body.all_active_missing);
+  if (allMissing) {
+    const r = await q(`SELECT e.id FROM employees e
+      LEFT JOIN qr_credentials qc ON qc.employee_id=e.id
+      WHERE e.active=TRUE AND qc.id IS NULL ORDER BY e.name`);
+    ids = r.rows.map(x => x.id);
+    if (ids.length > 500) return err(res, 400,
+      `Too many employees without QR (${ids.length}) for one request (max 500). Use Bulk Create QR on the Employees page — it sends them in batches.`);
+  }
+  ids = [...new Set(ids.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (!ids.length && !allMissing) return err(res, 400, 'Select at least one employee.');
+  if (ids.length > 200) return err(res, 400, 'Too many employees in one batch (max 200).');
+  if (!ids.length) {
+    return res.json({ cards: [], created: 0, skipped_existing: 0,
+      skipped_inactive: 0, skipped_not_found: 0, skipped: [] });
+  }
+  const marks = ids.map((_, i) => `$${i + 1}`).join(',');
+  const empRows = (await q(`SELECT e.id, e.employee_no, e.name, e.type, e.position,
+      e.active, d.name AS department FROM employees e
+      LEFT JOIN departments d ON d.id=e.department_id
+      WHERE e.id IN (${marks})`, ids)).rows;
+  const byId = new Map(empRows.map(e => [Number(e.id), e]));
+  const cards = [], skipped = [];
+  let skippedExisting = 0, skippedInactive = 0, skippedNotFound = 0;
+  // Small parallel batches like QR print; insert-only keeps each
+  // employee's first QR final even if two bulk runs overlap.
+  for (let i = 0; i < ids.length; i += 20) {
+    const outcomes = await Promise.all(ids.slice(i, i + 20).map(async id => {
+      const emp = byId.get(id);
+      if (!emp) return { skipped: { id, reason: 'not_found' } };
+      if (!emp.active) return { skipped: { id, employee_no: emp.employee_no,
+        name: emp.name, reason: 'inactive' } };
+      const card = await issueQr(emp, true);
+      if (!card) return { skipped: { id, employee_no: emp.employee_no,
+        name: emp.name, reason: 'existing' } };
+      const { payload, ...safeCard } = card; // raw payload never sent in bulk
+      return { card: safeCard };
+    }));
+    for (const out of outcomes) {
+      if (out.card) cards.push(out.card);
+      else {
+        skipped.push(out.skipped);
+        if (out.skipped.reason === 'existing') skippedExisting++;
+        else if (out.skipped.reason === 'inactive') skippedInactive++;
+        else skippedNotFound++;
+      }
+    }
+  }
+  await audit(req.user.username, 'qr_bulk_create',
+    `${cards.length} created, ${skippedExisting} existing skipped, ` +
+    `${skippedInactive} inactive skipped, ${skippedNotFound} not found`);
+  res.json({ cards, created: cards.length, skipped_existing: skippedExisting,
+    skipped_inactive: skippedInactive, skipped_not_found: skippedNotFound, skipped });
 }));
 router.post('/api/employees/qr/print', auth, adminOnly, wrap(async (req, res) => {
   let ids = Array.isArray(req.body.ids) ? req.body.ids : [];
@@ -732,15 +811,35 @@ router.get('/api/dashboard', auth, recordsOnly, wrap(async (req, res) => {
     T.addDays(today, -1), T.addDays(today, 1));
   let present = 0, absent = 0, noLog = 0, incomplete = 0, leave = 0, late = 0;
   const attention = [];
+  // Fix #46: the four dashboard cards open a mini list on the
+  // dashboard itself, so the same computeDay pass that makes the
+  // counts also returns who is in each group (counts and lists can
+  // never disagree). Present includes Incomplete, like the count.
+  const groups = { present: [], absent: [], noLog: [], incomplete: [] };
+  const groupItem = (emp, day) => ({
+    id: emp.id, name: emp.name, employee_no: emp.employee_no,
+    department: emp.department || '', type: emp.type,
+    schedule_name: emp.schedule_name || null, status: day.status,
+    times: emp.type === 'regular'
+      ? [['AM In', day.amIn], ['AM Out', day.amOut], ['PM In', day.pmIn], ['PM Out', day.pmOut]]
+          .filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ')
+      : (day.pairs || []).map(x => `${x.in} → ${x.out || '…'}`).join(' · '),
+    hours: day.hours, late_minutes: day.late_minutes || 0,
+    missing: day.missing || [], remark: day.remark || null,
+    leave_type: day.leave_type || null,
+  });
   for (const emp of emps) {
     const logs = logsByEmp[emp.id] || [];
     const day = computeDay(emp, today, logs, c);
-    if (['present', 'incomplete'].includes(day.status)) present++;
-    if (day.status === 'absent') absent++;
+    const item = groupItem(emp, day);
+    if (['present', 'incomplete'].includes(day.status)) { present++; groups.present.push(item); }
+    if (day.status === 'absent') { absent++; groups.absent.push(item); }
     // Part-timers count in No log only on declared class days (fix #22).
-    if (day.logIds.length === 0 && !['no_class', 'leave', 'weekend', 'holiday'].includes(day.status)) noLog++;
+    if (day.logIds.length === 0 && !['no_class', 'leave', 'weekend', 'holiday'].includes(day.status)) {
+      noLog++; groups.noLog.push(item);
+    }
     if (day.status === 'leave') leave++;
-    if (day.incomplete) incomplete++;
+    if (day.incomplete) { incomplete++; groups.incomplete.push(item); }
     if ((day.late_minutes || 0) > 0) late++;
     if (day.status === 'absent') attention.push({ tag: 'Absent', cls: 't-red', name: emp.name, employee_no: emp.employee_no, note: 'No log today' });
     else if (day.incomplete) attention.push({ tag: 'Incomplete', cls: 't-gry', name: emp.name, employee_no: emp.employee_no, note: 'Missing time out' });
@@ -762,7 +861,7 @@ router.get('/api/dashboard', auth, recordsOnly, wrap(async (req, res) => {
   ]);
   const setup = { departments, employees, qrIssued, guardAccounts, holidays };
   res.json({
-    today, totalEmployees: emps.length, present, absent, noLog, incomplete, leave, late, setup,
+    today, totalEmployees: emps.length, present, absent, noLog, incomplete, leave, late, setup, groups,
     guardOnDuty: guardDutyInfo(session),
     recent: recent.rows.map(r => ({ name: r.name, department: r.department || '',
       type: r.type, schedule_name: r.schedule_name || null, schedule_mode: r.schedule_mode || null,

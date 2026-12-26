@@ -162,7 +162,7 @@ const AUDIT_LABEL = {
   employee_reactivate: 'Employee reactivated', employee_delete: 'Employee deleted',
   employee_import: 'Employees imported', class_schedule_declare: 'Class schedule declared',
   class_schedule_csv: 'Part-time schedules uploaded (CSV)', auto_account_cleanup: 'Auto accounts cleaned up', qr_view: 'QR viewed', qr_issue: 'QR issued',
-  qr_print: 'QR cards printed', log_add: 'Log added manually',
+  qr_print: 'QR cards printed', qr_bulk_create: 'Bulk QR created', log_add: 'Log added manually',
   log_edit: 'Log fixed', log_delete: 'Log deleted',
 };
 const AUDIT_ICON = a => {

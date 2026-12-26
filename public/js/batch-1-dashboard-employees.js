@@ -2,6 +2,59 @@
 // Classic script; load order in index.html matters. Edit only this batch for changes here.
 'use strict';
 // ---------- dashboard ----------
+let dashGroups = null; // fix #46 mini lists, from the last dashboard fetch
+const DASH_GROUP_META = {
+  present: { title: 'Present Today', status: 'present_all', empty: 'No one has timed in yet today.' },
+  absent: { title: 'Absent Today', status: 'absent', empty: 'No absent employees today.' },
+  noLog: { title: 'No Log Today', status: 'no_log', empty: 'Everyone expected today has a log.' },
+  incomplete: { title: 'Incomplete Today', status: 'incomplete', empty: 'No incomplete logs today.' },
+};
+function dashboardGroupModal(key) {
+  const meta = DASH_GROUP_META[key];
+  if (!meta) return;
+  const rows = (dashGroups && dashGroups[key]) || [];
+  const rowHtml = r => `<div class="dash-group-row" data-search="${esc((r.name + ' ' + r.employee_no + ' ' + (r.department || '')).toLowerCase())}">
+      <div class="avatar">${initials(r.name)}</div>
+      <div class="dash-group-main"><b>${esc(r.name)}</b>
+        <span>${esc([r.employee_no, r.department, typeLabel(r.type), r.schedule_name].filter(Boolean).join(' · '))}</span>
+        <span>${esc(r.times || 'No log yet')}${r.hours ? ` · ${r.hours}h` : ''}${r.late_minutes ? ` · Late ${r.late_minutes}m` : ''}${r.missing && r.missing.length ? ` · Missing ${esc(r.missing.join(' + '))}` : ''}${r.remark && !/^Late \d+m$/.test(r.remark) ? ` · ${esc(r.remark)}` : ''}</span></div>
+      ${r.status === 'leave' ? `<span class="tag t-grn">Leave ${esc(r.leave_type || '')}</span>` : statusTag(r.status)}
+    </div>`;
+  showModal(`
+    <h3>${meta.title} <span class="small">(${rows.length})</span></h3>
+    <p class="sub">Today · stays on the dashboard — open Attendance only if you need the full page.</p>
+    ${rows.length > 8 ? '<div class="field"><input id="dashGroupSearch" placeholder="Search name, employee no., or department"></div>' : ''}
+    <div class="dash-group-list" id="dashGroupList">${rows.length ? rows.map(rowHtml).join('')
+      : `<div class="empty">${meta.empty}</div>`}</div>
+    <div class="row" style="margin-top:16px">
+      <button class="ghost" onclick="hideModal()">Close</button>
+      <button class="btn" id="dashGroupAttendance">View in Attendance</button>
+    </div>`, true);
+  const search = $('#dashGroupSearch');
+  if (search) search.oninput = () => {
+    const term = search.value.trim().toLowerCase();
+    let visible = 0;
+    document.querySelectorAll('.dash-group-row').forEach(row => {
+      const show = !term || row.dataset.search.includes(term);
+      row.style.display = show ? '' : 'none';
+      if (show) visible++;
+    });
+    let none = $('#dashGroupNone');
+    if (!visible && term) {
+      if (!none) {
+        none = document.createElement('div');
+        none.id = 'dashGroupNone'; none.className = 'empty';
+        none.textContent = 'No matches for your search.';
+        $('#dashGroupList').appendChild(none);
+      }
+      none.style.display = '';
+    } else if (none) none.style.display = 'none';
+  };
+  $('#dashGroupAttendance').onclick = () => {
+    hideModal();
+    dashboardToAttendance(meta.status);
+  };
+}
 function dashboardToAttendance(status, search) {
   attFilter = { date: todayStr(), search: search || '', status: status || '', department_id: '', type: '' };
   attPage = 1;
@@ -26,11 +79,14 @@ function setupChecklistHtml(setup) {
       ${x.done ? '' : `<button class="ghost mini" onclick="go('${x.page}')">${x.btn}</button>`}
     </div>`).join('')}</div>`;
 }
-async function renderDashboard(silent) {
+async function renderDashboard(silent, force) {
   if (!silent) loading();
   const d = await api('/api/dashboard');
-  // A silent refresh must not clobber a page/modal the user moved to mid-fetch.
-  if (silent && (currentPage !== 'dashboard' || modalOpen())) return;
+  // A silent refresh must not clobber a page/modal the user moved to
+  // mid-fetch; force (fix #46, right after a mutation) still updates
+  // the dashboard behind an open result modal.
+  if (silent && (currentPage !== 'dashboard' || (!force && modalOpen()))) return;
+  dashGroups = d.groups || null;
   const dateLabel = new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   $('#main').innerHTML = `
   <div class="topbar"><div><div class="date">${dateLabel}</div><h2>Good day, ${esc(me.username)}</h2></div>
@@ -41,10 +97,10 @@ async function renderDashboard(silent) {
   <div class="dash-strip"><span><b>${d.present}</b> of <b>${d.totalEmployees}</b> employees have timed in.</span>${d.late ? `<button type="button" class="ghost mini dash-late" title="View late employees today" onclick="dashboardToAttendance('late')">${d.late} late today</button>` : '<span class="dash-nolate">No late today</span>'}</div>
   ${isSuper() ? setupChecklistHtml(d.setup) : ''}
   <div class="stats">
-    <button type="button" class="stat stat-btn" title="View present employees today" onclick="dashboardToAttendance('present_all')"><div class="chip" style="background:#e6f4ec">✓</div><div class="n">${d.present}</div><div class="t">Present</div></button>
-    <button type="button" class="stat stat-btn" title="View absent employees today" onclick="dashboardToAttendance('absent')"><div class="chip" style="background:#fdecea">✕</div><div class="n">${d.absent}</div><div class="t">Absent</div></button>
-    <button type="button" class="stat stat-btn" title="View employees with no log today" onclick="dashboardToAttendance('no_log')"><div class="chip" style="background:#fff4e5">◷</div><div class="n">${d.noLog}</div><div class="t">No log</div></button>
-    <button type="button" class="stat stat-btn" title="View incomplete employees today" onclick="dashboardToAttendance('incomplete')"><div class="chip" style="background:#f1e9e9">!</div><div class="n">${d.incomplete}</div><div class="t">Incomplete</div></button>
+    <button type="button" class="stat stat-btn" title="Show present employees today" onclick="dashboardGroupModal('present')"><div class="chip" style="background:#e6f4ec">✓</div><div class="n">${d.present}</div><div class="t">Present</div></button>
+    <button type="button" class="stat stat-btn" title="Show absent employees today" onclick="dashboardGroupModal('absent')"><div class="chip" style="background:#fdecea">✕</div><div class="n">${d.absent}</div><div class="t">Absent</div></button>
+    <button type="button" class="stat stat-btn" title="Show employees with no log today" onclick="dashboardGroupModal('noLog')"><div class="chip" style="background:#fff4e5">◷</div><div class="n">${d.noLog}</div><div class="t">No log</div></button>
+    <button type="button" class="stat stat-btn" title="Show incomplete employees today" onclick="dashboardGroupModal('incomplete')"><div class="chip" style="background:#f1e9e9">!</div><div class="n">${d.incomplete}</div><div class="t">Incomplete</div></button>
   </div>
   <div class="cols">
     <div class="card"><h3>Recent Scans</h3><p class="sub">Latest QR attendance at the gate</p><div class="feed">
@@ -228,6 +284,7 @@ async function renderEmployees(opts = {}) {
     <span class="grow"></span>
     <button class="ghost" onclick="parttimeScheduleCsvModal()" title="Declare part-time class schedules from a CSV (employee_no,day,start,end)">Upload Part-time Schedules (CSV)</button>
     ${isSuper() ? `<span class="print-actions">
+      <button class="ghost" id="bulkQrBtn" title="Create QR for active employees who have none yet — existing QRs are never changed" onclick="bulkCreateQrModal(this)">Bulk Create QR</button>
       <button class="ghost" id="printQrBtn" disabled title="Select employees first" onclick="printQrSelected(this)">Print QR Cards</button>
       <button class="ghost" onclick="printQrAllActive(this)">Print All Active</button>
     </span>` : '<span class="small" title="Admin access: view records, create and delete employees">Admin: view · create · delete</span>'}
@@ -258,6 +315,12 @@ async function renderEmployees(opts = {}) {
   bindResults();
 }
 function employeeModalById(id) { employeeModal(empById[id]); }
+// Fix #46: after a change, swap only the results area so search,
+// filters, page and scroll stay exactly where they were.
+function refreshEmployeesInPlace() {
+  if ($('#empResults')) return renderPage(() => renderEmployees({ partial: true }));
+  go('employees');
+}
 // ---------- employee row actions (3-dots menu) ----------
 // One fixed-position menu appended to <body> so .tablewrap overflow cannot
 // clip it. Global listeners are installed once (this script loads once);
@@ -364,7 +427,7 @@ async function toggleActive(id, active) {
   try {
     await api(`/api/employees/${id}/active`, { method: 'POST', body: { active } });
     toast(active ? 'Employee reactivated.' : 'Employee deactivated.');
-    go('employees');
+    refreshEmployeesInPlace();
   } catch (e) { toast(e.message); }
 }
 // Read-only employee profile (fix #8 ⋮ menu).
@@ -480,7 +543,7 @@ async function deleteEmployee(id) {
   try {
     await api(`/api/employees/${id}`, { method: 'DELETE' });
     toast('Employee deleted.');
-    go('employees'); // backend clamps the page if the last row was removed
+    refreshEmployeesInPlace(); // backend clamps the page if the last row was removed
   } catch (e) { toast(e.message); }
 }
 
@@ -745,7 +808,7 @@ async function employeeModal(e, startTab) {
         class_blocks: $('#fType').value === 'parttime' ? classBlocks : [],
         position: $('#fPosition').value, photo };
       await api(isEdit ? `/api/employees/${e.id}` : '/api/employees', { method: isEdit ? 'PUT' : 'POST', body });
-      hideModal(); toast('Employee saved.'); go('employees');
+      hideModal(); toast('Employee saved.'); refreshEmployeesInPlace();
     } catch (err) { showPosError(err.message); }
   }, 'Saving…');
 }
@@ -827,7 +890,7 @@ function declareClassScheduleModal(id) {
       if (empById[id]) empById[id].class_blocks = out.class_blocks;
       hideModal();
       toast(`Class schedule saved for ${emp.name}.`);
-      go('employees');
+      refreshEmployeesInPlace();
     } catch (err) { showErr(err.message); }
   }, 'Saving…');
 }
@@ -902,7 +965,7 @@ function parttimeScheduleCsvModal() {
       if (!csvText.trim()) return showErr('Choose a CSV file first.');
       const out = await api('/api/employees/class-schedules/import',
         { method: 'POST', body: { csv: csvText } });
-      go('employees');
+      refreshEmployeesInPlace();
       showModal(`
         <h3>Part-time Schedules Result</h3>
         <p class="sub">Applied to <b>${out.applied.length}</b> employee(s)${out.skipped.length ? `, skipped <b>${out.skipped.length}</b>` : ''}.</p>
@@ -910,7 +973,7 @@ function parttimeScheduleCsvModal() {
           `<div class="item"><div><b>${esc(x.name)} (${esc(x.employee_no)})</b><span>${x.blocks} class block(s) declared</span></div></div>`).join('')}</div>` : ''}
         ${out.skipped.length ? `<div class="feed" style="max-height:200px;overflow:auto;margin-top:8px">${out.skipped.map(x =>
           `<div class="item"><div><b>${esc(x.employee_no)}</b><span>${esc(x.reason)}</span></div></div>`).join('')}</div>` : ''}
-        <div class="row" style="margin-top:16px"><button class="btn" onclick="hideModal();go('employees')">Done</button></div>`);
+        <div class="row" style="margin-top:16px"><button class="btn" onclick="hideModal()">Done</button></div>`);
     } catch (err) { showErr(err.message); }
   }, 'Uploading…');
 }
@@ -969,14 +1032,14 @@ function wireBulkCsv() {
       const csv = csvFileText;
       if (!csv.trim()) return showImpError('Choose a CSV file first.');
       const out = await api('/api/employees/import', { method: 'POST', body: { csv } });
-      go('employees'); // refresh the list behind the result modal
+      refreshEmployeesInPlace(); // refresh the list behind the result modal
       showModal(`
         <h3>Import Result</h3>
         <p class="sub">Created <b>${out.created}</b> employee(s)${out.skipped.length ? `, skipped <b>${out.skipped.length}</b>` : ''}.</p>
         ${out.skipped.length ? `<div class="feed" style="max-height:260px;overflow:auto">${out.skipped.map(x =>
           `<div class="item"><div><b>${esc(x.employee_no)}</b><span>${esc(x.reason)}</span></div></div>`).join('')}</div>`
           : '<div class="empty">No rows skipped. 🎉</div>'}
-        <div class="row" style="margin-top:16px"><button class="btn" onclick="hideModal();go('employees')">Done</button></div>`);
+        <div class="row" style="margin-top:16px"><button class="btn" onclick="hideModal()">Done</button></div>`);
     } catch (err) { showImpError(err.message); }
   }, 'Importing…');
 }
@@ -1010,7 +1073,7 @@ async function generateQr(id, btn) {
     showModal(`
       <h3 style="text-align:center">QR Card</h3><p class="sub" style="text-align:center">This is the current QR. View or print it again anytime from the ⋮ menu — viewing does not change it.</p>
       <div id="qrSingleCard">${qrCardHtml(out)}</div>
-      <div class="row" style="margin-top:14px"><button class="ghost" onclick="hideModal();go('employees')">Close</button>
+      <div class="row" style="margin-top:14px"><button class="ghost" onclick="hideModal()">Close</button>
       <button class="btn" onclick="printSingleQr()">Print</button></div>`);
   } catch (e) { toast(e.message); }
 }
@@ -1053,6 +1116,97 @@ function printSingleQr() {
   window.addEventListener('afterprint', cleanup);
   window.print();
   setTimeout(cleanup, 60000);
+}
+// Bulk Create QR (fix #46): many employees at once, but ONLY those
+// with no QR yet — existing QRs are never regenerated (printed cards
+// keep working). Scope: all active without QR, or the ticked rows.
+// Sent in chunks of 50 with a progress bar; result offers printing
+// just the newly created cards.
+async function bulkCreateQrModal(btn) {
+  const selectedIds = [...document.querySelectorAll('.empCheck:checked')]
+    .map(c => Number(c.value));
+  let actives;
+  try {
+    actives = await withBusy(btn,
+      () => api('/api/employees?lite=1&status=active'), 'Checking…');
+  } catch (e) { return toast(e.message); }
+  const missing = actives.filter(e => !e.has_qr);
+  const selectedMissing = actives.filter(e => selectedIds.includes(e.id) && !e.has_qr);
+  const selectedExisting = selectedIds.length - selectedMissing.length;
+  if (!missing.length) {
+    return toast('All active employees already have a QR. Nothing to create.');
+  }
+  showModal(`
+    <h3>Bulk Create QR</h3>
+    <p class="sub">Creates QR cards only for active employees who have <b>none yet</b>.
+      Existing QRs are never regenerated — cards already handed out keep working.</p>
+    <label class="check-row"><input type="radio" name="bulkQrScope" value="all" checked>
+      All active employees without QR <b>(${missing.length})</b></label>
+    <label class="check-row"><input type="radio" name="bulkQrScope" value="selected"
+      ${selectedIds.length ? '' : 'disabled'}>
+      Selected employees only <b>(${selectedMissing.length} without QR${selectedExisting ? `, ${selectedExisting} already have one` : ''})</b>${selectedIds.length ? '' : ' — tick rows first'}</label>
+    <div class="row" style="margin-top:16px">
+      <button class="ghost" onclick="hideModal()">Cancel</button>
+      <button class="btn" id="bulkQrCreate">Create QR Cards</button>
+    </div>`);
+  $('#bulkQrCreate').onclick = () => {
+    const scope = document.querySelector('input[name="bulkQrScope"]:checked').value;
+    const ids = scope === 'selected' ? selectedIds : missing.map(e => e.id);
+    if (!ids.length) return toast('No selected employee needs a QR.');
+    runBulkCreateQr(ids);
+  };
+}
+async function runBulkCreateQr(ids) {
+  const cards = [];
+  let skippedExisting = 0, skippedInactive = 0, skippedNotFound = 0, doneCount = 0;
+  const paint = () => {
+    const pct = ids.length ? Math.round(doneCount / ids.length * 100) : 100;
+    showModal(`
+      <h3>Creating QR Cards…</h3>
+      <p class="sub">${doneCount} of ${ids.length} employee(s) checked · ${cards.length} created so far</p>
+      <div class="bulk-qr-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
+        <div style="width:${pct}%"></div></div>
+      <p class="small" style="margin-top:10px">Existing QRs are skipped, never changed. Please wait…</p>`);
+  };
+  paint();
+  try {
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const out = await api('/api/employees/qr/bulk-create',
+        { method: 'POST', body: { ids: chunk } });
+      cards.push(...(out.cards || []));
+      skippedExisting += out.skipped_existing || 0;
+      skippedInactive += out.skipped_inactive || 0;
+      skippedNotFound += out.skipped_not_found || 0;
+      doneCount += chunk.length;
+      paint();
+    }
+  } catch (e) {
+    // Partial progress is real: created QRs stay created. Show what
+    // finished so the new cards can still be printed.
+    showModal(`
+      <h3>Bulk Create QR stopped</h3>
+      <p class="sub">${esc(e.message)}</p>
+      <p class="sub">Created <b>${cards.length}</b> QR card(s) before the error — those stay valid.
+        Run Bulk Create QR again to continue with the rest.</p>
+      <div class="row" style="margin-top:16px">
+        <button class="ghost" onclick="hideModal()">Close</button>
+        ${cards.length ? '<button class="btn" id="bulkQrPrint">Print New QR Cards</button>' : ''}
+      </div>`);
+    if (cards.length) $('#bulkQrPrint').onclick = () => { hideModal(); showQrPrintPage({ cards }); };
+    refreshEmployeesInPlace();
+    return;
+  }
+  toast(`Bulk Create QR done: ${cards.length} created.`);
+  showModal(`
+    <h3>Bulk Create QR Result</h3>
+    <p class="sub">Created <b>${cards.length}</b> new QR card(s)${skippedExisting ? ` · skipped <b>${skippedExisting}</b> who already have a QR (unchanged)` : ''}${skippedInactive ? ` · skipped <b>${skippedInactive}</b> inactive` : ''}${skippedNotFound ? ` · <b>${skippedNotFound}</b> not found` : ''}.</p>
+    <div class="row" style="margin-top:16px">
+      <button class="ghost" onclick="hideModal()">Close</button>
+      ${cards.length ? '<button class="btn" id="bulkQrPrint">Print New QR Cards</button>' : ''}
+    </div>`);
+  if (cards.length) $('#bulkQrPrint').onclick = () => { hideModal(); showQrPrintPage({ cards }); };
+  refreshEmployeesInPlace();
 }
 async function printQrSelected(btn) {
   const ids = [...document.querySelectorAll('.empCheck:checked')].map(c => Number(c.value));

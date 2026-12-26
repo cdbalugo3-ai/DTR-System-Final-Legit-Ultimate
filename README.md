@@ -862,3 +862,18 @@ DTR/CSV, role blocking, holidays).
   in Admin's view-only Settings); assigned employees' position text
   is cleared to blank, with the count in the confirm + audit.
   Build id `2026-12-21-fix45` in both Batch 0 files.
+- Fix #46 (bulk QR + instant reflect + dashboard mini lists):
+  Employees toolbar **Bulk Create QR** (Superuser only) creates QR
+  cards only for active employees who have none yet — scope: all
+  active without QR, or ticked rows only; sent in chunks of 50 with
+  a progress bar, result shows created/skipped counts and can print
+  just the new cards. Existing QRs (viewable or legacy) are never
+  regenerated, so printed cards keep working; inactive employees
+  are skipped. Every successful change now re-renders the visible
+  page and sidebar badges immediately (no manual refresh), keeping
+  search/filters/page/scroll and Settings section; generated DTR
+  cache is still dropped. The four dashboard cards (Present /
+  Absent / No log / Incomplete) open a mini list on the dashboard
+  itself (name, department, times/status, search when long) with an
+  optional View in Attendance button — no more redirect on click.
+  Build id `2026-12-21-fix46` in both Batch 0 files.

@@ -257,3 +257,17 @@ table{min-width:540px}
 .dash-strip b{color:var(--ink)}
 .dash-late{color:var(--amb);font-weight:800}
 .dash-nolate{font-size:12.5px;font-weight:650}
+
+/* fix46: dashboard card mini list + bulk QR progress */
+.dash-group-list{max-height:52dvh;overflow-y:auto;border:1px solid #f3ede4;border-radius:14px}
+.dash-group-row{display:flex;gap:12px;align-items:center;padding:11px 14px;border-bottom:1px solid #f7f1e8}
+.dash-group-row:last-child{border-bottom:0}
+.dash-group-row:hover{background:#fdf8f2}
+.dash-group-row .avatar{width:38px;height:38px;font-size:13px;flex:none}
+.dash-group-main{flex:1;min-width:0}
+.dash-group-main b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-group-main span{display:block;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bulk-qr-progress{height:12px;border-radius:99px;background:#f1e9e9;overflow:hidden}
+.bulk-qr-progress>div{height:100%;background:linear-gradient(90deg,var(--m),var(--gold));border-radius:99px;transition:width .25s ease}
+#main .emp-toolbar .print-actions{flex-wrap:wrap}
+@media(max-width:640px){.dash-group-main span{white-space:normal}}
