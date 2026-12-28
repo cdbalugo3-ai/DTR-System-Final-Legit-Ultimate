@@ -66,8 +66,15 @@ Note: Render's free plan sleeps when idle; the first open after a while takes
    on the account row, or **Link Existing Account** beside an employee
    without an account), changed, or unlinked (Admin/Superuser only;
    Guard/User must stay linked). The Superuser can change roles there.
-3. **Scan Terminal** — light, elderly-friendly and fits one 100dvh screen (no page scroll; recent scans in a side panel, logbook as a popup): big AUTO / AM-PM Time In-Out buttons, centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback elsewhere; camera needs localhost or HTTPS), USB scanner captured automatically with no visible payload box (manual code behind a small link). Guard logs in (or Superuser opens the terminal), guard
-   scans their own QR first to check in on duty, then employees scan in/out.
+3. **Scan Terminal** — light, elderly-friendly and fits one 100dvh screen (no page scroll; recent scans in a side panel, logbook as a popup): big AUTO / AM-PM Time In-Out buttons, centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback elsewhere; camera needs localhost or HTTPS), USB scanner captured automatically with no visible payload box (manual code behind a small link). Guard taps **Scan Terminal** on the login screen (or opens the direct
+   `/#scan` link — **no guard log in needed**), scans their own QR first
+   to check in on duty and unlock the terminal, then employees scan
+   in/out. No guard on duty = terminal locked, employees cannot scan
+   (server-enforced); the logbook only shows after guard check-in.
+   **End Duty** records the guard's Time Out and locks the terminal
+   again (public terminal returns to login). A Guard account log in
+   still works but is no longer required. Superuser can also open the
+   terminal from the sidebar (password needed to exit back).
    Light elderly-friendly screen: big AUTO / AM-PM Time In-Out buttons,
    centered camera (BarcodeDetector on Chrome/Edge, bundled jsQR fallback
    elsewhere; camera needs localhost or HTTPS), USB scanner captured
@@ -877,3 +884,26 @@ DTR/CSV, role blocking, holidays).
   itself (name, department, times/status, search when long) with an
   optional View in Attendance button — no more redirect on click.
   Build id `2026-12-21-fix46` in both Batch 0 files.
+- Fix #47 (public scan terminal + leave edit modal + HR shortcuts):
+  The login screen no longer lists the roles/access (no clue who has
+  full access). It has a big **Scan Terminal** button (plus a copyable
+  direct `/#scan` link): guards open the terminal **without logging
+  in**. The terminal is locked — no slot buttons, no logbook, no
+  guard name/data — until a guard scans their own QR, which checks
+  them in on duty and issues a terminal token bound to that duty
+  session; employee scans and the logbook require that token (or a
+  Superuser/Guard account), enforced server-side, so no guard on
+  duty means no employee scan. Guard rescanning their QR re-unlocks
+  a reopened terminal without a duplicate log; **End Duty** records
+  the guard Time Out, locks the terminal, and returns the public
+  terminal to login. Invalid-QR scans are rate-limited per IP.
+  Superuser-opened terminal still needs the Superuser password to
+  exit; Guard account log in still works but is optional. Settings
+  → Leave: leave-type chips are labels only; **Edit Leave Type**
+  (beside Add Leave Type / Record Leave) opens a modal to pick a
+  type and rename / edit code / delete it. Dashboard has small HR
+  shortcuts (role-aware): Record Leave + Leave Balances, Official
+  DTR, Employees, Bulk Create QR, Attendance, Holidays &
+  Suspensions, Accounts (Superuser); Admin gets Leave Balances
+  (view), Official DTR, Employees, Attendance. Build id
+  `2026-12-21-fix47` in both Batch 0 files.

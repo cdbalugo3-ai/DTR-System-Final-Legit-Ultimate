@@ -16,13 +16,17 @@
     <div class="foot">HINDANG · LEYTE</div>
   </div>
   <div class="login-form">
-    <h2 id="loginTitle">Welcome back</h2><p class="sub" id="loginSub">Log in with your Superuser, Admin, BOT Secretary, or Guard account.</p>
+    <h2 id="loginTitle">Welcome back</h2><p class="sub" id="loginSub">Log in to continue.</p>
     <div class="err" id="loginErr" role="alert"></div>
     <div class="field"><label>Username</label><input id="loginUser" autocomplete="username" placeholder="Enter username"></div>
     <div class="field"><label>Password</label><div class="pw-wrap"><input id="loginPass" type="password" autocomplete="current-password" placeholder="Enter password"><button type="button" class="pw-toggle" data-target="loginPass" aria-label="Show or hide password">Show</button></div></div>
     <div class="field" id="confirmField" style="display:none"><label>Confirm Password</label><div class="pw-wrap"><input id="loginConfirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button type="button" class="pw-toggle" data-target="loginConfirm" aria-label="Show or hide password">Show</button></div></div>
     <button class="btn" id="loginBtn">Log In</button>
-    <p class="note">Superuser: full access · Admin: records · BOT Secretary: Attendance view only · Guard: scan terminal · User accounts are QR-only.</p>
+    <div class="login-scan">
+      <button type="button" class="btn login-scan-btn" id="loginScanBtn">▣&ensp;Scan Terminal</button>
+      <p class="note">Guard: no log in needed — tap Scan Terminal, then scan your own QR.</p>
+      <button type="button" class="manual-link" id="copyScanLinkBtn">Copy direct scan link</button>
+    </div>
   </div>
 </div></section>
 
@@ -64,12 +68,12 @@
 
 <!-- SCAN TERMINAL (fix35: pure scanner, 100dvh, no page scroll) -->
 <div id="terminal" lang="fil">
-  <div class="top"><b>SMC DTR — Scan Terminal</b><span class="gpill" id="guardPill">● No guard on duty — guard, scan your QR first</span><span class="topbtns"><button class="ghost big-ghost" id="logbookBtn">Logbook</button><button class="ghost big-ghost" id="endDutyBtn" style="display:none">End Duty</button><button class="ghost big-ghost" id="exitTerminalBtn">✕ Exit</button></span></div>
+  <div class="top"><b>SMC DTR — Scan Terminal</b><span class="gpill" id="guardPill">🔒 Locked — guard, scan your own QR first</span><span class="topbtns"><button class="ghost big-ghost" id="logbookBtn">Logbook</button><button class="ghost big-ghost" id="endDutyBtn" style="display:none">End Duty</button><button class="ghost big-ghost" id="exitTerminalBtn">✕ Exit</button></span></div>
   <div class="term-main">
     <section class="term-left">
       <div class="term-clockrow"><div class="clock" id="clock">--:--</div><div class="date" id="tdate"></div></div>
       <div class="term-card">
-        <p class="scan-instruct">Ilagay ang QR sa loob ng kahon</p>
+        <p class="scan-instruct" id="scanInstruct">Ilagay ang QR sa loob ng kahon</p>
         <div class="scanbox" id="scanbox">
           <video id="cam" autoplay playsinline muted></video>
           <div class="cam-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -79,6 +83,7 @@
         <div class="cam-tools"><label id="camPickWrap" style="display:none">Camera <select id="camPick"></select></label>
           <span class="usb-ready">● USB scanner ready — scan lang</span>
           <button type="button" class="manual-link" id="manualCodeBtn">Type code manually</button></div>
+        <div id="slotArea">
         <p class="slot-label">Ano ang ire-record? <span>(AUTO = system ang pipili base sa oras)</span></p>
         <div class="slotbtns" id="slotBtns" role="group" aria-label="Record as">
           <button type="button" class="slotbtn on" data-slot="auto">AUTO</button>
@@ -88,6 +93,7 @@
           <button type="button" class="slotbtn" data-slot="pm_out">PM TIME OUT</button>
         </div>
         <p class="slot-note">Part-time / Guard: AUTO lang — sunod-sunod na Time In / Time Out.</p>
+        </div>
         <p class="last" id="lastScan" aria-live="polite"></p>
       </div>
     </section>

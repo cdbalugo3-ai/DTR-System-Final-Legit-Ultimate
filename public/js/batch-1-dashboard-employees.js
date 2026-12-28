@@ -55,6 +55,38 @@ function dashboardGroupModal(key) {
     dashboardToAttendance(meta.status);
   };
 }
+// Fix #47 HR shortcuts: small, clean, role-aware. Superuser gets the
+// full HR set; Admin only what their role can actually open/do
+// (leave view-only, no Bulk QR, no Holidays/Accounts).
+function dashboardOfficialDtr() {
+  if (typeof dtrState !== 'undefined') {
+    if (dtrState.mode !== 'official') {
+      dtrState.generated = null; dtrState.stale = false; dtrState.preview = 10;
+    }
+    dtrState.mode = 'official';
+  }
+  go('dtr');
+}
+function hrShortcutsHtml() {
+  const btn = (label, onclick, title) =>
+    `<button type="button" class="hr-shortcut" title="${title}" onclick="${onclick}">${label}</button>`;
+  const items = [];
+  if (isSuper()) {
+    items.push(btn('Record Leave', 'openRecordLeaveShortcut()', 'Record official leave or LWP'));
+    items.push(btn('Leave Balances', "openSettingsSection('setLeave')", 'Leave credits per employee'));
+  } else {
+    items.push(btn('Leave Balances', "openSettingsSection('setLeave')", 'View leave balances'));
+  }
+  items.push(btn('Official DTR', 'dashboardOfficialDtr()', 'Generate the Official DTR summary'));
+  items.push(btn('Employees', "go('employees')", 'Employee records'));
+  if (isSuper()) items.push(btn('Bulk Create QR', 'bulkCreateQrModal(this)', 'Create QR for active employees who have none yet'));
+  items.push(btn('Attendance', "go('attendance')", 'Daily attendance logs'));
+  if (isSuper()) {
+    items.push(btn('Holidays & Suspensions', "openSettingsSection('setHolidays')", 'Holidays and class suspensions'));
+    items.push(btn('Accounts', "openSettingsSection('setAccounts')", 'User accounts and roles'));
+  }
+  return `<div class="hr-shortcuts" aria-label="HR shortcuts">${items.join('')}</div>`;
+}
 function dashboardToAttendance(status, search) {
   attFilter = { date: todayStr(), search: search || '', status: status || '', department_id: '', type: '' };
   attPage = 1;
@@ -68,7 +100,7 @@ function setupChecklistHtml(setup) {
     { done: setup.employees > 0 && setup.qrIssued >= setup.employees, label: 'Issue QR cards',
       hint: setup.employees ? `${setup.qrIssued} of ${setup.employees} active employees have a QR` : 'After adding employees',
       page: 'employees', btn: 'Open Employees' },
-    { done: setup.guardAccounts > 0, label: 'Set the guard account password', hint: 'Create the guard account in Settings → Accounts and link it to the guard employee', page: 'settings', btn: 'Open Settings' },
+    { done: setup.guardsReady > 0, label: 'Add a guard employee with QR', hint: 'The guard scans their own QR at the Scan Terminal to unlock it — no guard log in needed', page: 'employees', btn: 'Open Employees' },
     { done: setup.holidays > 0, label: 'Set holidays & suspensions', hint: 'So those days never count as absent', page: 'settings', btn: 'Open Settings' },
   ];
   if (steps.every(x => x.done)) return '';
@@ -96,6 +128,7 @@ async function renderDashboard(silent, force) {
     <div class="guard">● Guard on duty: ${d.guardOnDuty ? esc(d.guardOnDuty.name) + (d.guardOnDuty.shift ? ' · ' + esc(d.guardOnDuty.shift.name) + ' ' + esc(d.guardOnDuty.shift.label) : '') + ' (since ' + d.guardOnDuty.since + ')' : 'none yet'}</div></div></div>
   <div class="dash-strip"><span><b>${d.present}</b> of <b>${d.totalEmployees}</b> employees have timed in.</span>${d.late ? `<button type="button" class="ghost mini dash-late" title="View late employees today" onclick="dashboardToAttendance('late')">${d.late} late today</button>` : '<span class="dash-nolate">No late today</span>'}</div>
   ${isSuper() ? setupChecklistHtml(d.setup) : ''}
+  ${hrShortcutsHtml()}
   <div class="stats">
     <button type="button" class="stat stat-btn" title="Show present employees today" onclick="dashboardGroupModal('present')"><div class="chip" style="background:#e6f4ec">✓</div><div class="n">${d.present}</div><div class="t">Present</div></button>
     <button type="button" class="stat stat-btn" title="Show absent employees today" onclick="dashboardGroupModal('absent')"><div class="chip" style="background:#fdecea">✕</div><div class="n">${d.absent}</div><div class="t">Absent</div></button>
@@ -319,7 +352,9 @@ function employeeModalById(id) { employeeModal(empById[id]); }
 // filters, page and scroll stay exactly where they were.
 function refreshEmployeesInPlace() {
   if ($('#empResults')) return renderPage(() => renderEmployees({ partial: true }));
-  go('employees');
+  if (currentPage === 'employees') go('employees');
+  // From the dashboard (Bulk QR shortcut) stay put — the mutation
+  // refresh already updated the dashboard behind the modal.
 }
 // ---------- employee row actions (3-dots menu) ----------
 // One fixed-position menu appended to <body> so .tablewrap overflow cannot

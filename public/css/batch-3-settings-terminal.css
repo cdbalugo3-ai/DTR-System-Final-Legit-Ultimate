@@ -504,3 +504,5 @@ button:focus-visible,.nav:focus-visible,input:focus-visible,select:focus-visible
   .slotbtn{min-height:44px;height:44px}
   #terminal .last{display:none}
 }
+/* fix47: leave type chips are labels only (edit via Edit Leave Type modal) */
+.leave-type-chip{padding:5px 13px}

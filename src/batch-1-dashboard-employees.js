@@ -852,14 +852,14 @@ router.get('/api/dashboard', auth, recordsOnly, wrap(async (req, res) => {
     LEFT JOIN schedules s ON s.id=e.schedule_id
     ORDER BY al.scanned_at DESC, al.id DESC LIMIT 6`);
   const countOf = async sql => Number((await q(sql)).rows[0].c);
-  const [departments, employees, qrIssued, guardAccounts, holidays] = await Promise.all([
+  const [departments, employees, qrIssued, guardsReady, holidays] = await Promise.all([
     countOf(`SELECT COUNT(*) AS c FROM departments`),
     countOf(`SELECT COUNT(*) AS c FROM employees WHERE active=TRUE`),
     countOf(`SELECT COUNT(*) AS c FROM qr_credentials qc JOIN employees e ON e.id=qc.employee_id WHERE e.active=TRUE`),
-    countOf(`SELECT COUNT(*) AS c FROM users WHERE role='guard' AND active=TRUE AND password_hash IS NOT NULL`),
+    countOf(`SELECT COUNT(*) AS c FROM employees e JOIN qr_credentials qc ON qc.employee_id=e.id WHERE e.active=TRUE AND e.type='guard'`), // fix47: guard QR unlocks terminal, no account needed
     countOf(`SELECT COUNT(*) AS c FROM holidays`),
   ]);
-  const setup = { departments, employees, qrIssued, guardAccounts, holidays };
+  const setup = { departments, employees, qrIssued, guardsReady, holidays };
   res.json({
     today, totalEmployees: emps.length, present, absent, noLog, incomplete, leave, late, setup, groups,
     guardOnDuty: guardDutyInfo(session),

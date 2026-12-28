@@ -31,7 +31,7 @@ test('health returns build id for frontend version check', async () => {
   const r = await req('/api/health');
   assert.equal(r.status, 200);
   assert.equal(r.data.ok, true);
-  assert.equal(r.data.build, '2026-12-21-fix46');
+  assert.equal(r.data.build, '2026-12-21-fix47');
 });
 
 test('first open needs setup; create admin; specific login errors', async () => {
@@ -382,11 +382,11 @@ test('audit limit/offset; default still returns array', async () => {
 test('dashboard setup counts; attendance present_all, department filter, summary, guard name', async () => {
   let r = await req('/api/dashboard', { token: adminToken });
   assert.deepEqual(Object.keys(r.data.setup).sort(),
-    ['departments', 'employees', 'guardAccounts', 'holidays', 'qrIssued']);
+    ['departments', 'employees', 'guardsReady', 'holidays', 'qrIssued']);
   assert.equal(r.data.setup.departments, 2); // College + Registrar (from import)
   assert.equal(r.data.setup.employees, 6); // active only (part-timer deactivated)
   assert.equal(r.data.setup.qrIssued, 4);
-  assert.equal(r.data.setup.guardAccounts, 1); // guard1 reactivated (fix #18 session test)
+  assert.equal(r.data.setup.guardsReady, 1); // guard employee with QR (fix #47, no account needed)
   assert.equal(r.data.setup.holidays, 1);
 
   // 2026-12-16: 4 present (incl. incomplete HS), 3 absent, 1 incomplete
@@ -1106,8 +1106,8 @@ test('fix12 static: A4 print, gesture-only audio, silent search renders', async 
   const css3 = read('public/css/batch-3-settings-terminal.css');
   const css0 = read('public/css/batch-0-base.css');
   // Build id in sync front/back
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
   // Every print path requests A4: named pages + assignments + daily window
   assert.match(css3, /@page\{size:A4 portrait;margin:12mm\}/);
   assert.match(css3, /@page a4-portrait\{size:A4 portrait;margin:12mm\}/);
@@ -1402,8 +1402,8 @@ test('fix16/39 static: late is a badge, never a status', async () => {
   assert.match(read('src/compute.js'), /late_minutes/);
   assert.match(read('public/js/batch-2-attendance-dtr.js'), /Late \$\{row\.day\.late_minutes\}m/);
   assert.match(read('public/js/batch-1-dashboard-employees.js'), /dashboardGroupModal\('noLog'\)/); // fix #46 card mini list, no redirect
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix17 DTR finalization: summary period, conflicts, lite picker, Sunday work', async () => {
@@ -1444,8 +1444,8 @@ test('fix17 static: fresh employee list, generate states, stale-on-change, Sunda
   assert.ok(!/renderPage\(renderDtr\)/.test(dtr.slice(dtr.indexOf('function bindDtrPeriod'), dtr.indexOf('async function dtrLoadEmployees'))),
     'future badge must not full re-render');
   assert.match(dtr, /hasLogs/); // Sunday/holiday worked day shows times
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix18 settings: holiday validation, dept/position management', async () => {
@@ -1550,8 +1550,8 @@ test('fix18 static: suspensions rename, positions card, mini-nav, build sync', a
   assert.match(b3, /changePwModal/);
   assert.match(b3, /api\('\/api\/users\/linkable-employees'\)/);
   assert.ok(!/Holidays & Breaks/.test(b3 + read('public/js/batch-1-dashboard-employees.js')));
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix19 custom schedules: seed, CRUD, assign, cut-offs, CSV', async () => {
@@ -1680,8 +1680,8 @@ test('fix19 static: schedules UI, no fixed hours endpoint, build sync', async ()
     'public/js/batch-2-attendance-dtr.js', 'public/js/batch-3-settings-terminal.js']
     .map(read).join('\n');
   assert.ok(!/\bgetHours\b/.test(all), 'removed getHours must not be referenced');
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix20 static: settings official tab navigation, one section only', async () => {
@@ -1709,8 +1709,8 @@ test('fix20 static: settings official tab navigation, one section only', async (
   assert.match(css, /\.set-tab\.on::after\{[^}]*var\(--gold\)/);
   assert.match(css, /\.set-section\[hidden\]\{display:none!important\}/);
   assert.match(css, /@media \(max-width:560px\)/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix21 annual holidays: seed button, dedupe, expansion, range rejected', async () => {
@@ -1910,8 +1910,8 @@ test('fix21/22 static: annual/flexible/accounts UI, no My Attendance', async () 
   assert.ok(!/My Attendance/.test(idx));
   assert.match(b0, /roleLabel/);
   assert.match(b0, /Preview-as|data-preview/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix22 part-time weekly class schedule: declare, absent/no-class, cap, Sunday class', async () => {
@@ -2133,7 +2133,7 @@ test('fix22 static: class editor, create/link account, view-as, role nav', async
   assert.match(b0, /No system access/);
   assert.match(idx, /data-preview="admin"/);
   assert.match(idx, /Preview as/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
 });
 
 test('fix23 declare class schedule: Admin+Superuser only, CSV upload replace/report', async () => {
@@ -2207,8 +2207,8 @@ test('fix23 static: declare modal, CSV upload, no auto accounts, build sync', as
   assert.ok(!/ensureEmployeeAccount/.test(core + read('src/batch-1-dashboard-employees.js')));
   assert.match(db, /fix23_auto_account_cleanup/);
   assert.match(db, /password_hash IS NULL AND employee_id IS NOT NULL/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix24 DTR date range: validation, cross-month, totals, summary, CSV', async () => {
@@ -2313,8 +2313,8 @@ test('fix24 static: custom calendar, presets, attendance picker, build sync', as
   assert.ok(!b2.includes('dtrMonthSel') && !b2.includes('dtrYearSel') && !b2.includes('dtrSheetPeriodSel'));
   assert.match(b2, /title: 'Official DTR'/);
   assert.match(css2, /\.sheet-long/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix25 link existing account: link/change/unlink, 409, role sync, self link', async () => {
@@ -2449,8 +2449,8 @@ test('fix25 static: link UI, settings search, admin departments view, build sync
   assert.match(b0, /\['superuser', 'admin'\]\.includes\(me\.role\)/);
   assert.ok(!b0.includes("me.role === 'admin' && page === 'settings'"));
   assert.match(css3, /\.set-section \.feed \.time\{display:flex;flex-wrap:wrap/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix26/27 static: sidebar icons, cleanup, collapse, account menu, build sync', async () => {
@@ -2494,8 +2494,8 @@ test('fix26/27 static: sidebar icons, cleanup, collapse, account menu, build syn
   assert.match(css0, /#sidebar \.nav\.on\{background:var\(--m\);color:#fff/);
   assert.ok(!/\.side-today|\.viewas-wrap|\.scan-cta/.test(css0), 'dead sidebar CSS removed');
   assert.match(css0, /\.scan-compact\{display:flex/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
   assert.match(read('src/batch-0-core.js'), /employee_name: u\.employee_name \|\| null/);
 });
 
@@ -2629,8 +2629,8 @@ test('fix28 static: guard shift UI, build sync', async () => {
   assert.match(b1, /Guard Shift schedule, or Flexible if no shift declared/);
   assert.match(b2, /declared_shift/);
   assert.match(b0, /function guardShiftLabel/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix29 leave: balances, record/deduct, half day, insufficient, restore, official DTR', async () => {
@@ -2720,8 +2720,8 @@ test('fix29 static: official primary, leave tab, build sync', async () => {
   assert.match(b3, /setLeave/); assert.match(b3, /leaveTypes\.map/); // dynamic type columns (fix31)
   assert.match(b3, /leaveRecordModal/); assert.match(b3, /leaveBalanceModal/);
   assert.match(css2, /official-table/); assert.match(css2, /dtr-card-primary/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix30 logbook: slots, part-time pairs/extra, leave label, CSV, roles', async () => {
@@ -2797,8 +2797,8 @@ test('fix30 static: merged Time DTR dropdown, Logbook A4 chunking, build sync', 
   assert.match(css2, /logbook-table/); assert.match(css2, /lb-print-page/);
   assert.match(css2, /position:sticky/);
   assert.match(css3, /\.logbook-dtr,\.guard-dtr\{page:a4-landscape\}/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix31 custom leave types: CRUD, dynamic balance/record/code, delete block, activity filter', async () => {
@@ -2867,8 +2867,8 @@ test('fix31 static: grouped settings, title actions, modal adds, audit chips, bu
   assert.match(b3, /auditListHtml/); assert.match(b3, /date-badge/);
   assert.match(css3, /\.set-head\{/); assert.match(css3, /\.set-group\{/);
   assert.match(css3, /\.set-menu-pop\{/); assert.match(css3, /\.audit-toolbar\{/); // fix42
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix32 static: audit chips not squeezed by dashboard .chip icon', async () => {
@@ -2880,8 +2880,8 @@ test('fix32 static: audit chips not squeezed by dashboard .chip icon', async () 
   assert.ok(b3.includes('id="auditCat" class="filter-select"'));
   assert.ok(!b3.includes('audit-chip'));
   assert.match(css3, /\.audit-toolbar\{margin:10px 0\}/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix33 static: elderly terminal, jsQR fallback, big slot buttons, no payload input', async () => {
@@ -2907,8 +2907,8 @@ test('fix33 static: elderly terminal, jsQR fallback, big slot buttons, no payloa
   assert.match(css3, /#terminal\{background:#f6efe6/);
   assert.match(css3, /\.slotbtn\{min-height:76px/);
   assert.match(css3, /\.slotbtn\.on\{background:var\(--m\)/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix34 static: terminal fits 100dvh, side recent panel, logbook modal', async () => {
@@ -2932,8 +2932,8 @@ test('fix34 static: terminal fits 100dvh, side recent panel, logbook modal', asy
   assert.ok(b3.includes('termTodayLogs'));
   assert.ok(b3.includes("Today's logbook"));
   assert.ok(!b3.includes("scrollTo({ top: el.offsetTop"));
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix35 static: pure scanner, no recent panel, camera focus, normal letters', async () => {
@@ -2951,8 +2951,8 @@ test('fix35 static: pure scanner, no recent panel, camera focus, normal letters'
   assert.match(css3, /#terminal \.clock\{font-size:32px\}/);
   assert.match(css3, /\.scan-instruct\{font-size:20px/);
   assert.match(css3, /\.slotbtn\{min-height:48px;height:48px;font-size:16px/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix36 Official vs LWP: deduction, official totals, Sunday blank, instant DTR', async () => {
@@ -3052,8 +3052,8 @@ test('fix36 static: menus, calendar, activity sidebar, leave modals, hours', asy
   assert.match(b2, /OFFICIAL LEAVE/); assert.match(b2, /id="dtrHoursBtn"|dtrHoursBtn/);
   assert.match(b2, /Total Hours/); assert.match(b2, /TOTAL HOURS \(HH:MM\)/);
   assert.match(css3, /\.hours-dtr\{page:a4-portrait\}/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix37 leave code cell + LWP total; guards separate Guard DTR', async () => {
@@ -3116,8 +3116,8 @@ test('fix37 static: scan sketch layout, guard card, legend', async () => {
   assert.match(b2, /title: 'Guard DTR'/); assert.match(b2, /function dtrGuardHtml/);
   assert.match(b2, /e\.type !== 'guard'/);
   assert.match(b2, /LWP counted in the LWP column/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix38 static: scan modal square, 20px padding, Scan Next spacing', async () => {
@@ -3127,8 +3127,8 @@ test('fix38 static: scan modal square, 20px padding, Scan Next spacing', async (
   assert.match(css3, /\.confirm-card\{padding:20px;border-radius:0\}/);
   assert.match(css3, /\.confirm-photo,\.confirm-initials\{border-radius:0\}/);
   assert.match(css3, /#confirmBtn\{margin-top:20px;border-radius:0\}/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix39 late+grace: College 15m, HS 7:15 none, part-time/guard never, Total Late', async () => {
@@ -3230,8 +3230,8 @@ test('fix39 static: grace checkbox, late badge/chip, Total Late column', async (
   assert.match(b1, /late today/);
   assert.match(read('src/db.js'), /grace_minutes/);
   assert.match(read('src/compute.js'), /BEYOND start\+grace/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix40 audit: security headers, cache policy, lite payloads, batched queries', async () => {
@@ -3302,8 +3302,8 @@ test('fix40 static: cleanup, lazy jsQR, XSS hardening, indexes, print fixes', as
   assert.ok(!core.includes("'Server error: ' + e.message"));
   assert.match(read('src/batch-3-settings-terminal.js'), /timingSafeEqual/);
   assert.match(read('src/app.js'), /X-Content-Type-Options/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix40 backend audit: validation, prototype slot, caps, fail-fast config', async () => {
@@ -3414,8 +3414,8 @@ test('fix41 static: dashboard strip, secretary UI, mobile scaling', async () => 
   assert.ok(css3.includes('@media(max-width:900px){\n  html{font-size:14px}'));
   assert.ok(css3.includes('.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}'));
   assert.match(css3, /\.modal-card,\.modal-card\.wide-modal\{width:calc\(100vw - 12px\)/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix42 static: filter chips become dropdowns with counts', async () => {
@@ -3454,8 +3454,8 @@ test('fix42 static: filter chips become dropdowns with counts', async () => {
   assert.match(b1, /onclick="dashboardToAttendance\('late'\)"/);
   assert.match(b1, /attFilter = \{ date: todayStr\(\), search: search \|\| '', status: status \|\| ''/);
   assert.match(css, /\.filter-select\{font-weight:650/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix43 static: refresh in top actions, stale DTR invalidation, scoped ctx', async () => {
@@ -3483,8 +3483,8 @@ test('fix43 static: refresh in top actions, stale DTR invalidation, scoped ctx',
   const cssAll = ['batch-1-dashboard-employees','batch-3-settings-terminal']
     .map(n => read(`public/css/${n}.css`)).join('\n');
   assert.ok(!cssAll.includes('filter-status') && !cssAll.includes('grid2') && !cssAll.includes('qr-photo'));
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(core.includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix44 superuser create/login, guards, Log in wording', async () => {
@@ -3539,8 +3539,8 @@ test('fix44 superuser create/login, guards, Log in wording', async () => {
   }
   assert.match(html, />Log In</); assert.match(html, />Log out</);
   assert.match(b0, /Create Superuser & Log In/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 test('fix45 easy delete cascade, Accounts Superuser-only, position delete clears', async () => {
@@ -3666,8 +3666,8 @@ test('fix45 easy delete cascade, Accounts Superuser-only, position delete clears
   assert.match(b1, /Attendance logs: \$\{c\.attendance_logs/);
   assert.ok(!b3.includes('Still used by employees — change their position first'));
   assert.match(b3, /their position will be cleared to blank/);
-  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(read('public/js/batch-0-core.js').includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
 });
 
 
@@ -3784,6 +3784,120 @@ test('fix46 bulk QR no-overwrite, dashboard groups, instant reflect wiring', asy
   assert.match(b0, /renderDashboard\(true, true\)/);
   assert.match(b0, /renderAttendance\(\{ partial: true, force: true \}\)/);
   assert.match(b2, /opts\.force/);
-  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix46'"));
-  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix46'"));
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
+});
+
+test('fix #47: public scan terminal locked until guard QR, leave edit modal, HR shortcuts', async () => {
+  const fs = require('node:fs');
+  const read = p => fs.readFileSync(__dirname + '/../' + p, 'utf8');
+  // Fresh guard + employee with QRs; make sure no duty session is open.
+  await clock('2027-03-01', '06:50:00'); // Monday
+  await req('/api/scan/end-duty', { method: 'POST', token: adminToken });
+  const mk = async (employee_no, name, type) => {
+    const out = await req('/api/employees', { method: 'POST', token: adminToken,
+      body: { employee_no, name, type, ...(type === 'guard' ? {} : { schedule: 'college' }) } });
+    assert.equal(out.status, 200, JSON.stringify(out.data));
+    const qr = await req(`/api/employees/${out.data.id}/qr`, { method: 'POST', token: adminToken, body: {} });
+    assert.equal(qr.status, 200, JSON.stringify(qr.data));
+    return { id: out.data.id, payload: qr.data.payload };
+  };
+  const g47 = await mk('GRD-947', 'Fix47 Guard', 'guard');
+  const e47 = await mk('EMP-947', 'Fix47 Employee', 'regular');
+  const termReq = (path, { method = 'GET', body, terminal } = {}) =>
+    fetch(base + path, { method, headers: { 'Content-Type': 'application/json',
+      ...(terminal ? { 'X-Terminal-Token': terminal } : {}) },
+      body: body ? JSON.stringify(body) : undefined })
+      .then(async res => ({ status: res.status, data: await res.json().catch(() => ({})) }));
+
+  // Unauthenticated status: locked, no guard name / logbook leak.
+  let r = await termReq('/api/scan/status');
+  assert.equal(r.status, 200);
+  assert.equal(r.data.locked, true);
+  assert.equal(r.data.guardOnDuty, null);
+  assert.deepEqual(r.data.todayLogs, []);
+  assert.deepEqual(r.data.recent, []);
+  // Employee QR before guard duty: rejected, terminal stays locked.
+  r = await termReq('/api/scan', { method: 'POST', body: { payload: e47.payload } });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /locked|No guard/i);
+  // Public end-duty without token: rejected.
+  r = await termReq('/api/scan/end-duty', { method: 'POST', body: {} });
+  assert.ok([403, 409].includes(r.status));
+  // Guard QR check-in unlocks + issues terminal token.
+  r = await termReq('/api/scan', { method: 'POST', body: { payload: g47.payload } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.guardCheckIn, true);
+  assert.ok(r.data.terminal_token, 'terminal token issued');
+  const tt = r.data.terminal_token;
+  // Status without token still leaks nothing even while guard on duty.
+  r = await termReq('/api/scan/status');
+  assert.equal(r.data.locked, true);
+  assert.equal(r.data.guardOnDuty, null);
+  assert.deepEqual(r.data.todayLogs, []);
+  // Employee scan without terminal token: rejected.
+  r = await termReq('/api/scan', { method: 'POST', body: { payload: e47.payload } });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error, /locked/i);
+  // With token: status unlocked with logbook, employee scan works.
+  r = await termReq('/api/scan/status', { terminal: tt });
+  assert.equal(r.data.locked, false);
+  assert.equal(r.data.guardOnDuty.name, 'Fix47 Guard');
+  assert.ok(Array.isArray(r.data.todayLogs));
+  await clock('2027-03-01', '07:55:00');
+  r = await termReq('/api/scan', { method: 'POST', terminal: tt, body: { payload: e47.payload } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.match(r.data.action, /AM Time In/);
+  // Guard rescanning own QR public: unlock again, no duplicate log.
+  r = await termReq('/api/scan', { method: 'POST', body: { payload: g47.payload } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.unlocked, true);
+  assert.ok(r.data.terminal_token);
+  // End duty with token locks again; old token no longer unlocks.
+  r = await termReq('/api/scan/end-duty', { method: 'POST', terminal: tt, body: {} });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  r = await termReq('/api/scan/status', { terminal: tt });
+  assert.equal(r.data.locked, true);
+  assert.equal(r.data.guardOnDuty, null);
+  r = await termReq('/api/scan', { method: 'POST', terminal: tt, body: { payload: e47.payload } });
+  assert.equal(r.status, 403);
+
+  // Static: no login role clue, big scan button + #scan, locked UI,
+  // leave edit modal (no chip menu), HR shortcuts role-aware.
+  const index = read('public/index.html');
+  const b0 = read('public/js/batch-0-core.js');
+  const b1 = read('public/js/batch-1-dashboard-employees.js');
+  const b3 = read('public/js/batch-3-settings-terminal.js');
+  assert.ok(!index.includes('Superuser: full access'), 'login clue removed');
+  assert.ok(!index.includes('BOT Secretary: Attendance view only · Guard'), 'login clue removed');
+  assert.ok(!b0.includes('Superuser, Admin, BOT Secretary, or Guard account'), 'login sub clue removed');
+  assert.match(index, /id="loginScanBtn"/);
+  assert.match(index, /Scan Terminal/);
+  assert.match(index, /Copy direct scan link/);
+  assert.match(b0, /location\.hash === '#scan'/);
+  assert.match(b3, /loginScanBtn/);
+  assert.match(b3, /termLocked/);
+  assert.match(b3, /setTerminalToken\(out\.terminal_token\)/);
+  assert.match(b3, /Edit Leave Type/);
+  assert.match(b3, /editLeaveTypeModal/);
+  assert.match(b3, /id="eltPick"/);
+  assert.ok(!b3.includes('Rename / Edit Code'), 'chip rename menu removed');
+  assert.match(b1, /hrShortcutsHtml/);
+  assert.match(b1, /Record Leave/);
+  assert.match(b1, /Leave Balances/);
+  assert.match(b1, /Official DTR/);
+  assert.match(b1, /Bulk Create QR/);
+  assert.match(b1, /Holidays & Suspensions/);
+  assert.match(b1, /Accounts/);
+  assert.match(b1, /isSuper\(\)/);
+  assert.ok(b0.includes("EXPECTED_BUILD = '2026-12-21-fix47'"));
+  assert.ok(read('src/batch-0-core.js').includes("BUILD_ID = '2026-12-21-fix47'"));
+
+  // Rate limit: repeated invalid QRs eventually 429 (last — blocks IP).
+  let saw429 = false;
+  for (let i = 0; i < 40 && !saw429; i++) {
+    const out = await termReq('/api/scan', { method: 'POST', body: { payload: 'SMCHLI:DTR:NOPE-' + i + ':abcdef' } });
+    if (out.status === 429) saw429 = true;
+  }
+  assert.ok(saw429, 'invalid scan rate limit');
 });

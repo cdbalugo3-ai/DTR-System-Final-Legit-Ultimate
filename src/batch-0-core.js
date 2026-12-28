@@ -27,7 +27,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix46';
+const BUILD_ID = '2026-12-21-fix47';
 
 const router = express.Router();
 
@@ -335,6 +335,56 @@ function terminalOnly(req, res, next) {
   }
   next();
 }
+// Fix #47 public Scan Terminal: no account login needed at the gate.
+// A guard QR check-in issues a terminal token bound to that guard duty
+// session (X-Terminal-Token); employee scans/logbook need that token
+// (or a Superuser/Guard account). No token = locked terminal, and the
+// status endpoint leaks nothing (no guard name, no logbook).
+function signTerminalToken(sessionId, guardEmployeeId) {
+  return jwt.sign({ terminal: true, session_id: sessionId,
+      guard_employee_id: guardEmployeeId },
+    JWT_SECRET, { expiresIn: '18h' });
+}
+async function terminalAuth(req, res, next) {
+  req.user = null; req.terminal = null;
+  const tt = req.headers['x-terminal-token'];
+  if (tt) {
+    try {
+      const payload = jwt.verify(String(tt), JWT_SECRET, { algorithms: ['HS256'] });
+      if (payload.terminal) {
+        req.terminal = { session_id: payload.session_id,
+          guard_employee_id: payload.guard_employee_id };
+      }
+    } catch (e) { /* stale terminal token = locked, not an error */ }
+  }
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+  if (!token) return next(); // public terminal (locked until guard QR)
+  let payload;
+  try { payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }); }
+  catch (e) { return err(res, 401, 'Session expired. Please log in again.'); }
+  try {
+    const r = await q(`SELECT u.id, u.username, u.role, u.employee_id, u.active, u.token_version,
+      e.active AS employee_active FROM users u
+      LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [payload.id]);
+    const u = r.rows[0];
+    if (!u || !u.active || Number(u.token_version || 0) !== Number(payload.tv || 0)
+      || (!['superuser', 'admin', 'secretary'].includes(u.role) && u.employee_id && u.employee_active === false)) {
+      return err(res, 401, 'Session expired. Please log in again.');
+    }
+    const preview = payload.preview && u.role === 'superuser' &&
+      ['admin', 'secretary', 'guard', 'user'].includes(payload.preview) ? payload.preview : null;
+    req.user = { id: u.id, username: u.username, role: preview || u.role,
+      real_role: u.role, preview: Boolean(preview), employee_id: u.employee_id };
+    if (!['superuser', 'guard'].includes(req.user.role)) {
+      return err(res, 403, 'Scan terminal access only.');
+    }
+    if (preview && req.method !== 'GET') {
+      return err(res, 403, 'View-as preview is read-only. Exit the preview to make changes.');
+    }
+    next();
+  } catch (e) { console.error(e); return err(res, 500, 'Server error. Please try again.'); }
+}
 function signToken(user, preview) {
   return jwt.sign({ id: user.id, username: user.username, role: user.role,
       employee_id: user.employee_id, tv: Number(user.token_version || 0),
@@ -538,7 +588,7 @@ module.exports = {
   getEmployee, logsFor, logsForMany, getClassBlocksMap, attachClassBlocks,
   validateClassBlocks, saveClassBlocks, parseClassScheduleCsv, WEEKDAY_NAMES,
   getSchedules, defaultSchedule, flexibleSchedule,
-  normSchedule, withSchedule, EMP_SELECT, EMP_SELECT_LITE, terminalOnly, publicUser,
+  normSchedule, withSchedule, EMP_SELECT, EMP_SELECT_LITE, terminalOnly, terminalAuth, signTerminalToken, publicUser,
   getHolidays, normDate, normInstant, normLog, normHoliday,
   ctx, getLeaveRecords, allEmployees, activeGuardSession, guardDutyInfo, insertLog, T, signToken,
 };

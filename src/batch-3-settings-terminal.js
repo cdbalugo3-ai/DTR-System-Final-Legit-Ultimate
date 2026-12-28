@@ -9,7 +9,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, terminalOnly, audit,
+const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, terminalOnly, terminalAuth, signTerminalToken, audit,
   getEmployee, logsFor, attachClassBlocks,
   getSchedules, normSchedule, getHolidays, normInstant, normHoliday,
   activeGuardSession, guardDutyInfo, insertLog, T, signToken, publicUser, ctx, allEmployees } = require('./batch-0-core');
@@ -42,9 +42,37 @@ async function pairNumber(empId, kind) {
 const router = express.Router();
 
 // ---------- scan terminal ----------
-router.get('/api/scan/status', auth, terminalOnly, wrap(async (req, res) => {
-  const [session, recent, todayLogs] = await Promise.all([
-    activeGuardSession(),
+// Fix #47: public terminal (no account login). Locked until a guard
+// scans their own QR; that check-in issues a terminal token bound to
+// the duty session. Employee scans + logbook require that token (or a
+// Superuser/Guard account) — no guard on duty, no employee scan,
+// enforced here server-side. Locked status leaks nothing.
+const scanFails = new Map(); // ip -> {count, until} invalid-QR abuse
+function scanBlocked(ip) {
+  const rec = scanFails.get(ip);
+  return rec && rec.until > Date.now();
+}
+function scanFailed(ip) {
+  if (scanFails.size > 1000) {
+    const now = Date.now();
+    for (const [k, v] of scanFails) if (v.until <= now) scanFails.delete(k);
+  }
+  const rec = scanFails.get(ip) || { count: 0, until: 0 };
+  rec.count++;
+  if (rec.count >= 30) { rec.until = Date.now() + 10 * 60 * 1000; rec.count = 0; }
+  scanFails.set(ip, rec);
+}
+const terminalTokenOk = (req, session) => Boolean(session && req.terminal &&
+  Number(req.terminal.session_id) === Number(session.id) &&
+  Number(req.terminal.guard_employee_id) === Number(session.guard_employee_id));
+const terminalUnlocked = (req, session) => Boolean(req.user) || terminalTokenOk(req, session);
+
+router.get('/api/scan/status', terminalAuth, wrap(async (req, res) => {
+  const session = await activeGuardSession();
+  if (!terminalUnlocked(req, session)) {
+    return res.json({ locked: true, guardOnDuty: null, recent: [], todayLogs: [] });
+  }
+  const [recent, todayLogs] = await Promise.all([
     q(`SELECT al.*, e.name, e.employee_no, e.type,
     s.name AS schedule_name, s.mode AS schedule_mode,
     s.shift_start, s.shift_end FROM attendance_logs al
@@ -55,6 +83,7 @@ router.get('/api/scan/status', auth, terminalOnly, wrap(async (req, res) => {
     ORDER BY al.scanned_at DESC, al.id DESC LIMIT 100`, [T.todayPH()]),
   ]);
   res.json({
+    locked: false,
     guardOnDuty: guardDutyInfo(session),
     // Guard today's logbook (read-only; corrections are Superuser only).
     todayLogs: todayLogs.rows.map(r => ({
@@ -75,27 +104,31 @@ router.get('/api/scan/status', auth, terminalOnly, wrap(async (req, res) => {
   });
 }));
 
-router.post('/api/scan', auth, terminalOnly, wrap(async (req, res) => {
+router.post('/api/scan', terminalAuth, wrap(async (req, res) => {
+  if (scanBlocked(req.ip)) {
+    return err(res, 429, 'Too many invalid scans. Please wait 10 minutes and try again.');
+  }
+  const badQr = (status, message) => { scanFailed(req.ip); return err(res, status, message); };
   const payload = typeof (req.body || {}).payload === 'string' ? req.body.payload.trim() : '';
   const m = payload.match(/^SMCHLI:DTR:([^:]+):([a-f0-9]+)$/i);
-  if (!m) return err(res, 400, 'Invalid QR code.');
+  if (!m) return badQr(400, 'Invalid QR code.');
   const [, empNo, token] = m;
   const er = await q(`SELECT e.*, d.name AS department, s.name AS schedule_name,
     s.mode AS schedule_mode, s.shift_start, s.shift_end FROM employees e
     LEFT JOIN departments d ON d.id=e.department_id
     LEFT JOIN schedules s ON s.id=e.schedule_id
     WHERE lower(e.employee_no)=lower($1)`, [empNo]);
-  if (!er.rows.length) return err(res, 400, 'Invalid QR code — employee not found.');
+  if (!er.rows.length) return badQr(400, 'Invalid QR code — employee not found.');
   const emp = er.rows[0];
   emp.schedule_shift = emp.schedule_mode === 'guard' && emp.shift_start
     ? { start: emp.shift_start, end: emp.shift_end } : null;
   await attachClassBlocks([emp]);
-  if (!emp.active) return err(res, 403, `${emp.name} is inactive and cannot scan.`);
+  if (!emp.active) return badQr(403, `${emp.name} is inactive and cannot scan.`);
   const cred = await q(`SELECT token_hash FROM qr_credentials WHERE employee_id=$1`, [emp.id]);
   const hash = crypto.createHash('sha256').update(token).digest();
   const stored = cred.rows.length ? Buffer.from(String(cred.rows[0].token_hash), 'hex') : null;
   if (!stored || stored.length !== hash.length || !crypto.timingSafeEqual(stored, hash)) {
-    return err(res, 400, 'Invalid or revoked QR code. Please use the latest printed card.');
+    return badQr(400, 'Invalid or revoked QR code. Please use the latest printed card.');
   }
 
   const session = await activeGuardSession();
@@ -106,19 +139,11 @@ router.post('/api/scan', auth, terminalOnly, wrap(async (req, res) => {
     T.phDateStr(normInstant(session.started_at)) !== T.todayPH();
   const isGuardCheckIn = emp.type === 'guard' &&
     (!session || session.guard_employee_id !== emp.id || staleSession) &&
-    (req.user.role === 'superuser' || req.user.employee_id === emp.id);
-
-  // Duplicate scan within 2 minutes (guard check-in exempt so handover works)
-  if (!isGuardCheckIn) {
-    const last = await q(`SELECT scanned_at FROM attendance_logs WHERE employee_id=$1 ORDER BY scanned_at DESC LIMIT 1`, [emp.id]);
-    if (last.rows.length && T.now() - normInstant(last.rows[0].scanned_at) < 2 * 60 * 1000) {
-      return err(res, 409, `Duplicate scan — ${emp.name} was already recorded. Please wait 2 minutes.`);
-    }
-  }
+    (!req.user || req.user.role === 'superuser' || req.user.employee_id === emp.id);
 
   // Guard check-in: start duty session + guard Time In log
   if (isGuardCheckIn) {
-    if (req.user.role === 'guard' && req.user.employee_id !== emp.id) {
+    if (req.user && req.user.role === 'guard' && req.user.employee_id !== emp.id) {
       return err(res, 403, 'Scan your own QR to check in as the on-duty guard.');
     }
     if (session && (session.guard_employee_id !== emp.id || staleSession)) {
@@ -129,20 +154,44 @@ router.post('/api/scan', auth, terminalOnly, wrap(async (req, res) => {
       await q(`UPDATE guard_sessions SET ended_at=$1 WHERE id=$2`, [T.now().toISOString(), session.id]);
       if (prev && !staleSession) await insertLog(prev, null, 'out', emp.id);
     }
-    await q(`INSERT INTO guard_sessions (guard_employee_id, started_at) VALUES ($1,$2)`, [emp.id, T.now().toISOString()]);
+    const gs = await q(`INSERT INTO guard_sessions (guard_employee_id, started_at) VALUES ($1,$2) RETURNING id`, [emp.id, T.now().toISOString()]);
     const log = await insertLog(emp, null, 'in', emp.id);
+    scanFails.delete(req.ip);
     return res.json({ ok: true, guardCheckIn: true, employee: scanEmployee(emp),
+      terminal_token: signTerminalToken(gs.rows[0].id, emp.id),
       action: 'Guard Duty Time In', time: T.fmtTimePH(log.scanned_at) });
   }
 
-  if (session && emp.type === 'guard' && session.guard_employee_id === emp.id) {
+  if (session && emp.type === 'guard' && session.guard_employee_id === emp.id && !staleSession) {
+    if (!req.user) {
+      // Public terminal re-opened/reloaded: guard QR unlocks it again,
+      // no duplicate Time In log.
+      scanFails.delete(req.ip);
+      return res.json({ ok: true, guardCheckIn: true, unlocked: true,
+        employee: scanEmployee(emp),
+        terminal_token: signTerminalToken(session.id, emp.id),
+        action: 'Guard on duty — terminal unlocked', time: T.fmtTimePH(T.now()) });
+    }
     return err(res, 409, `${emp.name} is already on duty. Use End Duty to time out.`);
   }
-  if (!session) return err(res, 403, 'No guard on duty. The guard must scan their own QR first.');
-  if (req.user.role === 'guard' && session.guard_employee_id !== req.user.employee_id) {
+  if (!session) {
+    return err(res, 403, 'No guard on duty — terminal locked. The guard must scan their own QR first.');
+  }
+  if (req.user && req.user.role === 'guard' && session.guard_employee_id !== req.user.employee_id) {
     return err(res, 403, 'You are not the on-duty guard. Scan your own QR to check in first.');
   }
+  if (!req.user && !terminalTokenOk(req, session)) {
+    return err(res, 403, 'Terminal locked — the on-duty guard must scan their own QR to unlock this terminal.');
+  }
   const guardId = session.guard_employee_id;
+
+  // Duplicate scan within 2 minutes (guard check-in/unlock handled above)
+  {
+    const last = await q(`SELECT scanned_at FROM attendance_logs WHERE employee_id=$1 ORDER BY scanned_at DESC LIMIT 1`, [emp.id]);
+    if (last.rows.length && T.now() - normInstant(last.rows[0].scanned_at) < 2 * 60 * 1000) {
+      return err(res, 409, `Duplicate scan — ${emp.name} was already recorded. Please wait 2 minutes.`);
+    }
+  }
 
   // Optional slot override from the terminal selector. 'auto'/empty keeps
   // the time-based behaviour below; guard check-in (handled above) ignores it.
@@ -225,11 +274,14 @@ router.post('/api/scan', auth, terminalOnly, wrap(async (req, res) => {
     time: T.fmtTimePH(log.scanned_at) });
 }));
 
-router.post('/api/scan/end-duty', auth, terminalOnly, wrap(async (req, res) => {
+router.post('/api/scan/end-duty', terminalAuth, wrap(async (req, res) => {
   const session = await activeGuardSession();
   if (!session) return err(res, 409, 'No guard is on duty.');
-  if (req.user.role === 'guard' && req.user.employee_id !== session.guard_employee_id) {
+  if (req.user && req.user.role === 'guard' && req.user.employee_id !== session.guard_employee_id) {
     return err(res, 403, 'Only the on-duty guard can end this duty.');
+  }
+  if (!req.user && !terminalTokenOk(req, session)) {
+    return err(res, 403, 'Terminal locked — only the on-duty guard can end this duty.');
   }
   const guard = await getEmployee(session.guard_employee_id);
   await q(`UPDATE guard_sessions SET ended_at=$1 WHERE id=$2`, [T.now().toISOString(), session.id]);

@@ -8,13 +8,21 @@ let me = JSON.parse(localStorage.getItem('dtr_user') || 'null');
 let needsSetup = false;
 let departments = [];
 let camStream = null, camTimer = null, scanBusy = false;
+// Fix #47 public terminal token (issued by guard QR check-in, bound to
+// the duty session). Sent only to /api/scan* — never as account auth.
+let terminalToken = localStorage.getItem('dtr_terminal_token') || null;
+function setTerminalToken(t) {
+  terminalToken = t || null;
+  if (t) localStorage.setItem('dtr_terminal_token', t);
+  else localStorage.removeItem('dtr_terminal_token');
+}
 
 // Build id this frontend expects from the backend (GET /api/health).
 // Must match BUILD_ID in src/batch-0-core.js — bump BOTH on every backend
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix46';
+const EXPECTED_BUILD = '2026-12-21-fix47';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -39,7 +47,10 @@ async function api(path, opts = {}) {
   try {
     res = await fetch(path, {
       method: opts.method || 'GET',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      headers: { 'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(terminalToken && path.startsWith('/api/scan')
+          ? { 'X-Terminal-Token': terminalToken } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch (e) {
@@ -126,7 +137,7 @@ function expireSession() {
   needsSetup = false;
   $('#confirmField').style.display = 'none';
   $('#loginTitle').textContent = 'Welcome back';
-  $('#loginSub').textContent = 'Log in with your Superuser, Admin, BOT Secretary, or Guard account.';
+  $('#loginSub').textContent = 'Log in to continue.';
   $('#loginBtn').textContent = 'Log In';
   const errBox = $('#loginErr');
   errBox.textContent = 'Session expired. Please log in again.';
@@ -275,7 +286,9 @@ async function init() {
   if (!needsSetup && st && st.user) {
     me = st.user;
     localStorage.setItem('dtr_user', JSON.stringify(me));
-    enterApp();
+    enterApp(); // guard lands in terminal; superuser + #scan handled below
+    if (location.hash === '#scan' && me.role === 'superuser' &&
+        typeof openTerminal === 'function') openTerminal(false);
     return;
   }
   if (st && token) {
@@ -286,6 +299,11 @@ async function init() {
   // Server unreachable (st === null): keep the stored session for a retry
   // after logging in / reloading, but still show the login screen.
   $('#login').style.display = 'flex';
+  // Fix #47 direct link: /#scan opens the public terminal with no log
+  // in (locked until the guard scans their own QR).
+  if (location.hash === '#scan' && typeof openTerminal === 'function') {
+    openTerminal(false, true);
+  }
 }
 let loginBusy = false;
 $('#loginBtn').onclick = async () => {
@@ -309,7 +327,7 @@ $('#loginBtn').onclick = async () => {
       needsSetup = false;
       $('#confirmField').style.display = 'none';
       $('#loginTitle').textContent = 'Welcome back';
-      $('#loginSub').textContent = 'Log in with your Superuser, Admin, BOT Secretary, or Guard account.';
+      $('#loginSub').textContent = 'Log in to continue.';
       label = 'Log In';
     }
     enterApp();

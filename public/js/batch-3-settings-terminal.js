@@ -211,13 +211,14 @@ function leaveSectionHtml(leave, readOnly) {
     <b>${esc(r.employee_name)} · ${r.paid === false ? 'LWP (Leave Without Pay)' : esc(r.type_name) + ' (' + esc(r.type) + ') · Official Leave'}</b>
     <span>${r.start_date}${r.end_date !== r.start_date ? ' – ' + r.end_date : ''} · ${r.days} day(s)${r.half_day ? ' · half day' : ''}${r.reason ? ' · ' + esc(r.reason) : ''}</span></div>
     ${readOnly ? '' : setMenu(`<button onclick="deleteLeaveRecord(${r.id})">Delete${r.paid === false ? '' : ' (restore balance)'}</button>`)}</div>`).join('');
+  // Fix #47: chips are labels only — rename/edit/delete moved into the
+  // Edit Leave Type modal beside Add Leave Type / Record Leave.
   const chips = types.map(t => `<span class="leave-type-chip">${esc(t.name)}
-    <span class="code">${esc(t.code)}</span>${readOnly ? '' : setMenu(`
-      <button onclick="leaveTypeModal(${t.id})">Rename / Edit Code</button>
-      <button onclick="deleteLeaveType(${t.id})">Delete Leave Type</button>`)}</span>`).join('');
+    <span class="code">${esc(t.code)}</span></span>`).join('');
   return `${setHead('Leave', readOnly ? 'Balances per employee · view only (managed by the Superuser)'
       : 'Balances per employee · set credits, then record leave to deduct',
     readOnly ? '' : `<button class="ghost" onclick="leaveTypeModal()">+ Add Leave Type</button>
+      <button class="ghost" onclick="editLeaveTypeModal()">Edit Leave Type</button>
       <button class="btn" onclick="leaveRecordModal()">Record Leave</button>`)}
     <div class="leave-type-chips">${chips}</div>
     ${setSearchHtml('leave', 'Search employee or department')}
@@ -246,6 +247,43 @@ function leaveTypeModal(id) {
       hideModal(); toast(t ? 'Leave type saved.' : 'Leave type added.'); refreshSettings();
     } catch (err) { const b = $('#ltErr'); b.textContent = err.message; b.style.display = 'block'; }
   }, 'Saving…');
+}
+// Fix #47: pick a leave type, then rename / edit code / delete — all
+// in one modal (no per-chip menu).
+function editLeaveTypeModal() {
+  if (!leaveTypes.length) return toast('No leave types yet. Add one first.');
+  showModal(`<h3>Edit Leave Type</h3>
+    <p class="sub">Choose a leave type to rename, change its code, or delete it.</p>
+    <div class="err" id="eltErr"></div>
+    <div class="field"><label>Leave Type</label><select id="eltPick">
+      ${leaveTypes.map(t => `<option value="${t.id}">${esc(t.name)} (${esc(t.code)})</option>`).join('')}</select></div>
+    <div class="field"><label>Leave Type Name</label>
+      <input id="eltName" maxlength="60"></div>
+    <div class="field"><label>Code (2–4 letters)</label>
+      <input id="eltCode" maxlength="4" style="text-transform:uppercase"></div>
+    <div class="row" style="justify-content:space-between">
+      <button class="ghost" id="eltDelete" style="color:var(--red)">Delete Leave Type</button>
+      <span style="display:flex;gap:8px">
+        <button class="ghost" onclick="hideModal()">Cancel</button>
+        <button class="btn" id="eltSave">Save Leave Type</button></span></div>`);
+  const sync = () => {
+    const t = leaveTypes.find(x => String(x.id) === String($('#eltPick').value));
+    if (!t) return;
+    $('#eltName').value = t.name; $('#eltCode').value = t.code;
+  };
+  $('#eltPick').onchange = sync; sync();
+  $('#eltSave').onclick = ev => withBusy(ev.currentTarget, async () => {
+    try {
+      await api(`/api/leave/types/${$('#eltPick').value}`, { method: 'PUT',
+        body: { name: $('#eltName').value, code: $('#eltCode').value } });
+      hideModal(); toast('Leave type saved.'); refreshSettings();
+    } catch (err) { const b = $('#eltErr'); b.textContent = err.message; b.style.display = 'block'; }
+  }, 'Saving…');
+  $('#eltDelete').onclick = async () => {
+    const id = Number($('#eltPick').value);
+    hideModal();
+    await deleteLeaveType(id);
+  };
 }
 async function deleteLeaveType(id) {
   const t = leaveTypes.find(x => String(x.id) === String(id));
@@ -562,6 +600,17 @@ function leaveBalanceModal(id) {
       hideModal(); toast('Leave credits saved.'); refreshSettings();
     } catch (err) { const b = $('#leaveErr'); b.textContent = err.message; b.style.display = 'block'; }
   }, 'Saving…');
+}
+// Dashboard Record Leave shortcut (fix #47): load leave data first so
+// the modal works without visiting Settings → Leave.
+async function openRecordLeaveShortcut(btn) {
+  try {
+    const leave = await withBusy(btn, () => api('/api/leave'), 'Loading…');
+    leaveTypes = leave.types || [];
+    leaveById = Object.fromEntries((leave.employees || []).map(x => [x.id, x]));
+    window._leaveRecords = leave.records || [];
+    leaveRecordModal();
+  } catch (e) { toast(e.message); }
 }
 function leaveRecordModal(id) {
   const emps = Object.values(leaveById).filter(e => e.active);
@@ -1080,6 +1129,17 @@ function beep(ok) {
   } catch (e) { /* sound is optional */ }
 }
 $('#openTerminalBtn').onclick = () => openTerminal(false);
+// Fix #47: guard entry from login — no account log in, direct #scan.
+let termPublic = false; // opened without an account (login / #scan)
+let termLocked = true; // until a guard is on duty (server-enforced)
+const loginScanBtnEl = $('#loginScanBtn');
+if (loginScanBtnEl) loginScanBtnEl.onclick = () => openTerminal(false, true);
+const copyScanLinkBtnEl = $('#copyScanLinkBtn');
+if (copyScanLinkBtnEl) copyScanLinkBtnEl.onclick = async () => {
+  const url = location.origin + location.pathname + '#scan';
+  try { await navigator.clipboard.writeText(url); toast('Scan link copied: ' + url); }
+  catch (e) { toast(url); }
+};
 // Admin must re-enter their password to leave the terminal (it may be
 // unattended at the gate). Guard exit still logs the guard out.
 function verifyAdminPassword() {
@@ -1111,6 +1171,7 @@ function verifyAdminPassword() {
 }
 $('#exitTerminalBtn').onclick = async () => {
   if (isPreview()) { closeTerminal(); switchViewAs(''); return; }
+  if (termPublic || !me) { closeTerminal(); return; } // back to login
   if (me && me.role === 'guard') { closeTerminal(); $('#logoutBtn').click(); return; }
   if (await verifyAdminPassword()) { closeTerminal(); go('dashboard'); }
 };
@@ -1122,7 +1183,15 @@ $('#endDutyBtn').onclick = async () => {
   try {
     const out = await withBusy($('#endDutyBtn'), () => api('/api/scan/end-duty', { method: 'POST' }), 'Ending…');
     beep(true);
+    setTerminalToken(null); // duty over — terminal locks again
     showConfirm(out, true); refreshTerminal();
+    // Public/guard terminal returns to login (locked) after the
+    // Time Out confirmation; Superuser stays on the locked terminal.
+    if (termPublic || !me) {
+      setTimeout(() => { hideConfirm(); closeTerminal(); }, 1800);
+    } else if (me && me.role === 'guard') {
+      setTimeout(() => { hideConfirm(); closeTerminal(); $('#logoutBtn').click(); }, 1800);
+    }
   } catch (e) { beep(false); toast(e.message); }
 };
 let termSlot = 'auto';
@@ -1138,16 +1207,25 @@ function setTermSlot(v) {
 }
 document.querySelectorAll('#slotBtns .slotbtn').forEach(b =>
   b.onclick = () => setTermSlot(b.dataset.slot));
-function openTerminal(fromGuardLogin) {
+function openTerminal(fromGuardLogin, publicMode) {
+  termPublic = Boolean(publicMode) || !me;
   stopDashboardRefresh();
+  $('#login').style.display = 'none';
   $('#app').style.display = 'none';
   $('#terminal').style.display = 'flex';
+  if (location.hash !== '#scan') history.replaceState(null, '', '#scan');
   tickTerminal(); refreshTerminal(); startCamera();
 }
 function closeTerminal() {
   $('#terminal').style.display = 'none';
   stopCamera(); hideConfirm();
-  if (me && ['superuser', 'admin', 'secretary'].includes(me.role)) $('#app').style.display = 'grid';
+  if (location.hash === '#scan') history.replaceState(null, '', location.pathname);
+  if (me && ['superuser', 'admin', 'secretary'].includes(me.role)) {
+    $('#app').style.display = 'grid';
+  } else if (!me) {
+    $('#login').style.display = 'flex'; // public terminal exit -> login
+  }
+  termPublic = false;
 }
 function tickTerminal() {
   if ($('#terminal').style.display !== 'flex') return;
@@ -1159,10 +1237,18 @@ setInterval(tickTerminal, 1000);
 async function refreshTerminal() {
   try {
     const s = await api('/api/scan/status');
+    // Locked until a guard is on duty: no slots, no logbook, no data.
+    termLocked = Boolean(s.locked || !s.guardOnDuty);
     $('#guardPill').textContent = s.guardOnDuty
       ? `● Guard on duty: ${s.guardOnDuty.name}${s.guardOnDuty.shift ? ' · ' + s.guardOnDuty.shift.name + ' ' + s.guardOnDuty.shift.label : ''} (since ${s.guardOnDuty.since})`
-      : '● No guard on duty — guard, scan your QR first';
-    $('#endDutyBtn').style.display = s.guardOnDuty ? 'inline-block' : 'none';
+      : '🔒 Locked — guard, scan your own QR first';
+    $('#scanInstruct').textContent = termLocked
+      ? 'Guard: i-scan ang sarili mong QR para ma-unlock'
+      : 'Ilagay ang QR sa loob ng kahon';
+    $('#slotArea').style.display = termLocked ? 'none' : '';
+    $('#logbookBtn').style.display = termLocked ? 'none' : '';
+    $('#endDutyBtn').style.display = s.guardOnDuty && !termLocked ? 'inline-block' : 'none';
+    if (termLocked) { $('#lastScan').innerHTML = ''; termTodayLogs = []; }
     if (s.recent.length) {
       const r = s.recent[0];
       $('#lastScan').innerHTML = `<span class="ok">✓ Last scan</span> — ${esc(r.name)} · ${esc([r.type_label, r.schedule_name, r.shift_label].filter(Boolean).join(' · '))} · ${esc(r.action)} · ${r.time}`;
@@ -1185,7 +1271,9 @@ async function submitScan(payload) {
   if (!payload || scanBusy) return;
   scanBusy = true;
   try {
-    const out = await api('/api/scan', { method: 'POST', body: { payload, slot_override: termSlot } });
+    const out = await api('/api/scan', { method: 'POST',
+      body: { payload, slot_override: termLocked ? 'auto' : termSlot } });
+    if (out.terminal_token) setTerminalToken(out.terminal_token);
     beep(true);
     showConfirm(out, true);
   } catch (e) {

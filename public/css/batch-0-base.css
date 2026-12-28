@@ -193,3 +193,9 @@ main{min-width:0;width:100%}
   .side-version{padding-top:2px}
 }
 @media print{.who-menu,.side-version{display:none!important}}
+/* fix47: login Scan Terminal (guard, no log in) */
+.login-scan{margin-top:22px;padding-top:20px;border-top:1px solid var(--line);text-align:center}
+.login-form .login-scan-btn{width:100%;padding:16px;font-size:17px;background:#fff;color:var(--m);border:2px solid var(--m)}
+.login-form .login-scan-btn:hover{background:#fdf3f3}
+.login-scan .note{margin:10px 0 2px}
+.login-scan .manual-link{background:none;border:0;color:var(--mut);font-size:13px;text-decoration:underline;cursor:pointer;padding:4px}
