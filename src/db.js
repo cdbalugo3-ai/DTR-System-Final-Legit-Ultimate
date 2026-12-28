@@ -3,6 +3,7 @@
 // PostgreSQL via pg (Neon DATABASE_URL). If DATABASE_URL is missing, fall
 // back to in-memory pg-mem with a clear warning so the system can be
 // demoed/tested without a database — data is lost on restart in that mode.
+const { BUILTIN_ROLES } = require('./permissions');
 let pool;
 let usingMemory = false;
 
@@ -74,6 +75,13 @@ CREATE TABLE IF NOT EXISTS users (
   employee_id INTEGER REFERENCES employees(id),
   active BOOLEAN NOT NULL DEFAULT TRUE,
   token_version INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS roles (
+  id SERIAL PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  builtin_key TEXT UNIQUE,
+  permissions TEXT NOT NULL DEFAULT '[]',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS qr_credentials (
@@ -342,6 +350,17 @@ async function initDb() {
       ON CONFLICT (key) DO NOTHING`);
   }
 
+  // Fix #50: Superuser-managed role permissions + per-user override.
+  // Built-in role rows are seeded once with the exact old role matrix;
+  // later Superuser edits are never overwritten on restart.
+  await p.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_role_id INTEGER REFERENCES roles(id)`);
+  await p.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions_override TEXT`);
+  for (const [key, role] of Object.entries(BUILTIN_ROLES)) {
+    const ex = await p.query(`SELECT id FROM roles WHERE builtin_key=$1`, [key]);
+    if (!ex.rows.length) await p.query(
+      `INSERT INTO roles (name, builtin_key, permissions) VALUES ($1,$2,$3)`,
+      [role.name, key, JSON.stringify(role.permissions)]);
+  }
   // Fix #31: custom leave types. Seed Vacation/Sick once, migrate the
   // old VL/SL balance columns into per-type balance rows, and link
   // existing records to their type. Legacy columns stay synced for

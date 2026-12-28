@@ -102,13 +102,13 @@ async function renderAttendance(opts) {
   const filtersActive = Boolean(attFilter.search || attFilter.department_id || attFilter.status || attFilter.type);
   const byLine = log => log && log.recorded_by
     ? `<span class="att-byline">${log.recorded_by === 'manual' ? 'manual entry' : 'by ' + esc(log.recorded_by)}</span>` : '';
-  const fixBtn = log => isSuper()
+  const fixBtn = log => can('attendance.edit')
     ? `<button class="ghost att-fix" title="Fix this log" data-log-id="${log.id}" data-label="${esc(log.label)}" data-at="${esc(log.at)}" onclick="fixLogModal(Number(this.dataset.logId),this.dataset.label,this.dataset.at)">✎ Fix</button>` : '';
   const slotLabel = { am_in: 'AM Time In', am_out: 'AM Time Out', pm_in: 'PM Time In', pm_out: 'PM Time Out', in: 'Time In', out: 'Time Out' };
-  const addBtn = (row, slot) => isSuper()
+  const addBtn = (row, slot) => can('attendance.edit')
     ? `<button type="button" class="att-addlog" title="Add ${slotLabel[slot]} log for ${esc(row.employee.name)}"
       onclick="addLogFor(${row.employee.id},'${slot}')">— <span>+ Add</span></button>`
-    : `<span class="att-dash" title="${isSecretary() ? 'View only' : 'Log corrections are Superuser only'}">—</span>`;
+    : `<span class="att-dash" title="View only">—</span>`;
   const cell = (row, slot) => {
     const log = row.logs.find(l => l.slot === slot);
     const val = { am_in: row.day.amIn, am_out: row.day.amOut, pm_in: row.day.pmIn, pm_out: row.day.pmOut }[slot];
@@ -134,7 +134,7 @@ async function renderAttendance(opts) {
   // department · type. Photo is stripped from the attendance API row, so
   // avatarHtml falls back to initials.
   const identity = e => `<div class="att-emp">${avatarHtml(e)}<div class="att-id">
-    ${isSecretary() ? `<span class="att-name">${esc(e.name)}</span>`
+    ${!can('employees.view') ? `<span class="att-name">${esc(e.name)}</span>`
       : `<button type="button" class="att-name att-name-btn" title="View attendance history — ${esc(e.name)}"
       onclick="attHistory(${e.id})">${esc(e.name)}</button>`}
     <span class="att-no">${esc(e.employee_no)}</span>
@@ -154,9 +154,8 @@ async function renderAttendance(opts) {
     <div class="att-top-actions">
       <span class="att-updated" id="attUpdated">${updatedLabel}</span>
       <button type="button" class="ghost att-refresh" id="attRefresh" title="Refresh attendance">↻ Refresh</button>
-      ${isSecretary() ? '<span class="tag t-gry">View only</span>' : `<button type="button" class="ghost" id="attExport">Export CSV</button>
-      <button type="button" class="ghost" id="attPrint">Print</button>`}
-      ${isSuper() ? '<button class="btn" onclick="addLogModal()">+ Add Log</button>' : ''}
+      ${can('attendance.export') ? '<button type="button" class="ghost" id="attExport">Export CSV</button><button type="button" class="ghost" id="attPrint">Print</button>' : '<span class="tag t-gry">View only</span>'}
+      ${can('attendance.edit') ? '<button class="btn" onclick="addLogModal()">+ Add Log</button>' : ''}
     </div></div>
   <div class="toolbar att-toolbar">
     <button type="button" class="ghost att-daynav" id="attPrevDay" title="Previous day" aria-label="Previous day">‹</button>
@@ -255,7 +254,7 @@ async function renderAttendance(opts) {
     });
     $('#attStatus').onchange = refilter; $('#attDept').onchange = refilter; $('#attType').onchange = refilter;
     let deb; $('#attSearch').oninput = () => { clearTimeout(deb); deb = setTimeout(refilter, 300); };
-    if (!isSecretary()) attachSearchSuggestions($('#attSearch'), {
+    if (can('employees.view')) attachSearchSuggestions($('#attSearch'), {
       params: () => ({ status: 'active' }),
       onPick: emp => { $('#attSearch').value = emp.employee_no; refilter(); },
       onEnter: () => { clearTimeout(deb); refilter(); },
@@ -601,16 +600,16 @@ let dtrState = {
 };
 let dtrEmployees = null; // cached employee list for pickers/counts
 const DTR_MODES = [
-  { key: 'official', title: 'Official DTR', who: 'Primary · for HR / payroll', primary: true,
+  { key: 'official', perm: 'dtr.official', title: 'Official DTR', who: 'Primary · for HR / payroll', primary: true,
     desc: 'Official summary: Employee ID, Name, Department, each date in the range, Total Days Present, Official Leave, and LWP.',
     icon: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 4v17M16 4v17M3 15h18"/>' },
-  { key: 'time', title: 'Time DTR', who: 'Optional · one or selected employees',
+  { key: 'time', perm: 'dtr.time', title: 'Time DTR', who: 'Optional · one or selected employees',
     desc: 'Time In/Out sheet per employee. Pick Individual or Bulk inside.',
     icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>' },
-  { key: 'logbook', title: 'Logbook DTR', who: 'Optional · everyone, logbook style',
+  { key: 'logbook', perm: 'dtr.logbook', title: 'Logbook DTR', who: 'Optional · everyone, logbook style',
     desc: 'Employee No. and Name, then AM In / AM Out / PM In / PM Out for each date in the range.',
     icon: '<path d="M5 4h14a1 1 0 0 1 1 1v15H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z"/><path d="M4 18a2 2 0 0 1 2-2h14M9 8h7"/>' },
-  { key: 'guard', title: 'Guard DTR', who: 'Separate · guards only',
+  { key: 'guard', perm: 'dtr.guard', title: 'Guard DTR', who: 'Separate · guards only',
     desc: 'Guards have their own DTR: shift, AM/PM In-Out per date, and total hours. Guards are not in the regular DTRs.',
     icon: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>' },
 ];
@@ -1041,11 +1040,12 @@ async function renderDtr() {
     dtrState.from = preset.from;
     dtrState.to = preset.to;
   }
-  if (isAdminRole() && dtrState.timeMode === 'bulk') dtrState.timeMode = 'individual';
+  if (!can('dtr.bulk') && dtrState.timeMode === 'bulk') dtrState.timeMode = 'individual';
+  if (dtrState.mode && !DTR_MODES.some(mo => mo.key === dtrState.mode && (can(mo.perm) || (mo.key === 'time' && can('dtr.bulk'))))) dtrState.mode = null;
   if (!dtrState.mode) {
-    const modes = DTR_MODES; // Admin: all cards, Bulk option disabled inside Time DTR
+    const modes = DTR_MODES.filter(mo => can(mo.perm) || (mo.key === 'time' && can('dtr.bulk')));
     $('#main').innerHTML = `
-    <div class="topbar"><div><div class="date">${isAdminRole() ? 'Admin access: Official DTR, Time DTR (Individual), Logbook DTR, Guard DTR' : 'Choose what to create'}</div><h2>Generate DTR</h2></div></div>
+    <div class="topbar"><div><div class="date">Choose what to create</div><h2>Generate DTR</h2></div></div>
     <div class="dtr-chooser">
       ${modes.map(mo => `<button type="button" class="dtr-card${mo.primary ? ' dtr-card-primary' : ''}" data-mode="${mo.key}">
         <span class="dtr-card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${mo.icon}</svg></span>
@@ -1070,8 +1070,8 @@ async function renderDtr() {
   if (mode === 'time') {
     const timeDropdown = `<div class="field dtr-timemode-field"><label>Mode</label>
         <select id="dtrTimeMode" aria-label="Time DTR mode">
-          <option value="individual" ${dtrState.timeMode === 'individual' ? 'selected' : ''}>Individual</option>
-          <option value="bulk" ${dtrState.timeMode === 'bulk' ? 'selected' : ''} ${isAdminRole() ? 'disabled' : ''}>Bulk${isAdminRole() ? ' (Superuser only)' : ''}</option>
+          <option value="individual" ${dtrState.timeMode === 'individual' ? 'selected' : ''} ${can('dtr.time') ? '' : 'disabled'}>Individual</option>
+          <option value="bulk" ${dtrState.timeMode === 'bulk' ? 'selected' : ''} ${can('dtr.bulk') ? '' : 'disabled'}>Bulk</option>
         </select></div>`;
     if (dtrState.timeMode === 'bulk') {
       const emps = await dtrLoadEmployees();

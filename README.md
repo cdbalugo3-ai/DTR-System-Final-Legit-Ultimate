@@ -932,3 +932,19 @@ DTR/CSV, role blocking, holidays).
   scans), BarcodeDetector failure falls back to jsQR on login and
   terminal, HR shortcuts are a full-width auto-fit grid. Build id
   `2026-12-21-fix49` in both Batch 0 files.
+
+- Fix #50 (Superuser permission system): Settings → Accounts has a
+  **Roles & Access** checkbox form (grouped Dashboard, Employees,
+  QR, Attendance, Generate DTR, Leave, Settings, Accounts, Activity
+  Log, Scan Terminal). Admin / BOT Secretary / Guard / User defaults
+  are exactly their previous access; Superuser is always full and
+  locked. **+ Add Role** creates a custom role (name + checkboxes);
+  custom roles can be edited/renamed, assigned in Create Account or
+  an account's Role menu, previewed via Preview as, and deleted only
+  when no account uses them (reassign first). Each non-Superuser
+  account also has an **Access** form: use the role default, or set
+  custom checkboxes for that account only (save/reset). Permissions
+  are enforced server-side on the API and reflected in nav/buttons;
+  saving a role/access logs affected accounts out so access refreshes
+  on next log in. Existing accounts keep their access unchanged.
+  Build id `2026-12-21-fix50` in both Batch 0 files.

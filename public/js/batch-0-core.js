@@ -22,7 +22,7 @@ function setTerminalToken(t) {
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix49';
+const EXPECTED_BUILD = '2026-12-21-fix50';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -108,7 +108,7 @@ async function refreshAfterMutation() {
   if (typeof refreshSidebar === 'function') refreshSidebar(true);
   const term = $('#terminal');
   if (term && term.style.display === 'flex') return; // terminal refreshes itself
-  if (!['superuser', 'admin', 'secretary'].includes(me.role)) return;
+  if (!allowedPages().length) return;
   if (currentPage === 'dashboard' && typeof renderDashboard === 'function') {
     await renderDashboard(true, true);
   } else if (currentPage === 'employees' && $('#empResults') &&
@@ -154,7 +154,25 @@ function initials(name) { return String(name || '?').trim().split(/\s+/).map(w =
 function todayStr() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }); }
 function typeLabel(t) { return { regular: 'Regular', parttime: 'Part-time', guard: 'Guard' }[t] || esc(t); }
 function roleLabel(r) {
-  return { superuser: 'Superuser', admin: 'Admin', secretary: 'BOT Secretary', guard: 'Guard', user: 'User' }[r] || esc(r);
+  return { superuser: 'Superuser', admin: 'Admin', secretary: 'BOT Secretary', guard: 'Guard', user: 'User', custom: 'Custom role' }[r] || esc(r);
+}
+// Fix #50: UI follows effective permissions from the server.
+function can(perm) { return Boolean(me && (me.role === 'superuser' || (me.permissions || []).includes(perm))); }
+function canAny(...perms) { return perms.some(can); }
+function scanOnly() { return Boolean(me && me.role !== 'superuser' && (me.permissions || []).length === 1 && me.permissions[0] === 'scan.terminal'); }
+function allowedPages() {
+  const pages = [];
+  if (can('dashboard.view')) pages.push('dashboard');
+  if (can('employees.view')) pages.push('employees');
+  if (can('attendance.view')) pages.push('attendance');
+  if (canAny('dtr.official','dtr.time','dtr.bulk','dtr.logbook','dtr.guard')) pages.push('dtr');
+  if (canAny('settings.schedules','settings.holidays','settings.departments','settings.positions','accounts.manage','leave.view','leave.manage')) pages.push('settings');
+  if (can('activity.view')) pages.push('activity');
+  return pages;
+}
+function landingPage() {
+  if (me && me.landing && me.landing !== 'terminal') return me.landing;
+  return allowedPages()[0] || 'dashboard';
 }
 // Role helpers (fix #22): me.role is the EFFECTIVE role (preview role
 // during view-as); me.real_role stays 'superuser' for the switcher.
@@ -527,7 +545,7 @@ function enterApp() {
   $('#whoName').textContent = me.employee_name || me.username;
   $('#whoSub').textContent = me.employee_name ? '@' + me.username : '';
   $('#whoSub').style.display = me.employee_name ? '' : 'none';
-  $('#whoRole').textContent = roleLabel(me.role) + (isPreview() ? ' preview' : '');
+  $('#whoRole').textContent = (me.role_label || roleLabel(me.role)) + (isPreview() ? ' preview' : '');
   $('#whoAvatar').textContent = initials(me.employee_name || me.username);
   $('#sideVersion').textContent = 'SMC DTR · ' + EXPECTED_BUILD.replace('2026-12-21-', '');
   applySidebarCollapsed();
@@ -537,8 +555,9 @@ function enterApp() {
   const previewWrap = $('#previewWrap'), banner = $('#viewAsBanner');
   if (previewWrap) {
     previewWrap.hidden = me.real_role !== 'superuser';
+    if (me.real_role === 'superuser' && typeof loadCustomPreviewRoles === 'function') loadCustomPreviewRoles();
     document.querySelectorAll('[data-preview]').forEach(b => {
-      const on = isPreview() && me.role === b.dataset.preview;
+      const on = isPreview() && (me.preview_key || me.role) === b.dataset.preview;
       b.classList.toggle('on', on);
       b.setAttribute('aria-current', on ? 'true' : 'false');
     });
@@ -548,33 +567,30 @@ function enterApp() {
   if (banner) {
     if (isPreview()) {
       banner.style.display = '';
-      banner.innerHTML = `Viewing as <b>${roleLabel(me.role)}</b> — read-only preview.
+      banner.innerHTML = `Viewing as <b>${esc(me.role_label || roleLabel(me.role))}</b> — read-only preview.
         <button type="button" class="ghost mini" id="exitPreviewBtn">Exit preview</button>`;
       $('#exitPreviewBtn').onclick = () => switchViewAs('');
     } else banner.style.display = 'none';
   }
-  if (me.role === 'guard') { stopSidebarRefresh(); openTerminal(true); return; }
+  if (scanOnly()) { stopSidebarRefresh(); openTerminal(true); return; }
   // Nav per role: Superuser everything; Admin records pages + Settings
   // (Departments view-only there, fix #25 audit — it was unreachable);
   // no scan terminal; User = no system access screen.
-  const pages = me.role === 'superuser'
-    ? ['dashboard', 'employees', 'attendance', 'dtr', 'settings', 'activity']
-    : me.role === 'admin' ? ['dashboard', 'employees', 'attendance', 'dtr', 'settings']
-    : me.role === 'secretary' ? ['attendance'] : [];
+  const pages = allowedPages();
   document.querySelectorAll('.nav[data-p]').forEach(n => {
     n.style.display = pages.includes(n.dataset.p) ? '' : 'none';
   });
   const cta = document.querySelector('.scan-row');
-  if (cta) cta.style.display = me.role === 'superuser' ? '' : 'none';
+  if (cta) cta.style.display = can('scan.terminal') ? '' : 'none';
   $('#app').style.display = 'grid';
-  if (me.role === 'user') {
+  if (!pages.length) {
     $('#main').innerHTML = `<div class="card empty error-card">
       <h3>No system access</h3>
       <p class="sub">This account has no system access yet. It is for QR purposes only.</p>
       ${isPreview() ? '<button class="btn" onclick="switchViewAs(\'\')">Exit preview</button>' : ''}</div>`;
     return;
   }
-  go(me.role === 'secretary' ? 'attendance' : 'dashboard');
+  go(landingPage());
   startSidebarRefresh();
 }
 async function switchViewAs(role) {
@@ -587,7 +603,7 @@ async function switchViewAs(role) {
     localStorage.setItem('dtr_user', JSON.stringify(me));
     closeTerminal();
     enterApp();
-    toast(role ? `Previewing as ${roleLabel(role)} (read-only).` : 'Back to Superuser (full access).');
+    toast(role ? `Previewing as ${me.role_label || roleLabel(me.role)} (read-only).` : 'Back to Superuser (full access).');
   } catch (e) { toast(e.message); }
 }
 function paintSideGuard(g) {
@@ -617,12 +633,12 @@ function stopSidebarRefresh() {
 }
 function startSidebarRefresh() {
   stopSidebarRefresh();
-  if (!me || !['superuser', 'admin'].includes(me.role)) return;
+  if (!me || !can('dashboard.view')) return;
   refreshSidebar();
   sidebarTimer = setInterval(refreshSidebar, 30000);
 }
 async function refreshSidebar(force) {
-  if (!token || !me || !['superuser', 'admin'].includes(me.role)) return;
+  if (!token || !me || !can('dashboard.view')) return;
   // force = right after a mutation (fix #46): update badges even
   // while a result modal is open or the terminal is up.
   if (!force && (document.hidden || modalOpen())) return;
@@ -696,9 +712,8 @@ function go(page) {
   // Role page guard (fix #22): Guard/User never reach the app pages
   // (terminal / no-access screen instead). Admin Settings renders the
   // Departments view-only page (fix #25).
-  if (me && !['superuser', 'admin', 'secretary'].includes(me.role)) return;
-  if (isSecretary()) page = 'attendance'; // fix #41 view-only, one page
-  if (page === 'activity' && !isSuper()) page = 'dashboard'; // fix #36 Superuser only
+  if (me && !allowedPages().length) return;
+  if (!allowedPages().includes(page)) page = landingPage();
   const navigation = page !== currentPage;
   currentPage = page;
   stopDashboardRefresh(); // renderDashboard re-arms it; other pages stay stopped

@@ -9,7 +9,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, terminalOnly, terminalAuth, signTerminalToken, audit,
+const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, terminalOnly, terminalAuth, signTerminalToken, audit, superOnly, requirePerm, hasPerm, PERMISSION_GROUPS, ALL_PERMISSIONS, BUILTIN_ROLES, cleanPermissions, parsePermissions, effectivePermissions, roleLabelFor,
   getEmployee, logsFor, attachClassBlocks,
   getSchedules, normSchedule, getHolidays, normInstant, normHoliday,
   activeGuardSession, guardDutyInfo, insertLog, T, signToken, publicUser, ctx, allEmployees } = require('./batch-0-core');
@@ -66,6 +66,8 @@ const terminalTokenOk = (req, session) => Boolean(session && req.terminal &&
   Number(req.terminal.session_id) === Number(session.id) &&
   Number(req.terminal.guard_employee_id) === Number(session.guard_employee_id));
 const terminalUnlocked = (req, session) => Boolean(req.user) || terminalTokenOk(req, session);
+const scanOnlyUser = req => Boolean(req.user && req.user.role !== 'superuser' &&
+  (req.user.permissions || []).length === 1 && req.user.permissions[0] === 'scan.terminal');
 
 router.get('/api/scan/status', terminalAuth, wrap(async (req, res) => {
   const session = await activeGuardSession();
@@ -139,11 +141,11 @@ router.post('/api/scan', terminalAuth, wrap(async (req, res) => {
     T.phDateStr(normInstant(session.started_at)) !== T.todayPH();
   const isGuardCheckIn = emp.type === 'guard' &&
     (!session || session.guard_employee_id !== emp.id || staleSession) &&
-    (!req.user || req.user.role === 'superuser' || req.user.employee_id === emp.id);
+    (!req.user || !scanOnlyUser(req) || req.user.employee_id === emp.id);
 
   // Guard check-in: start duty session + guard Time In log
   if (isGuardCheckIn) {
-    if (req.user && req.user.role === 'guard' && req.user.employee_id !== emp.id) {
+    if (scanOnlyUser(req) && req.user.employee_id !== emp.id) {
       return err(res, 403, 'Scan your own QR to check in as the on-duty guard.');
     }
     if (session && (session.guard_employee_id !== emp.id || staleSession)) {
@@ -177,7 +179,7 @@ router.post('/api/scan', terminalAuth, wrap(async (req, res) => {
   if (!session) {
     return err(res, 403, 'No guard on duty — terminal locked. The guard must scan their own QR first.');
   }
-  if (req.user && req.user.role === 'guard' && session.guard_employee_id !== req.user.employee_id) {
+  if (scanOnlyUser(req) && session.guard_employee_id !== req.user.employee_id) {
     return err(res, 403, 'You are not the on-duty guard. Scan your own QR to check in first.');
   }
   if (!req.user && !terminalTokenOk(req, session)) {
@@ -277,7 +279,7 @@ router.post('/api/scan', terminalAuth, wrap(async (req, res) => {
 router.post('/api/scan/end-duty', terminalAuth, wrap(async (req, res) => {
   const session = await activeGuardSession();
   if (!session) return err(res, 409, 'No guard is on duty.');
-  if (req.user && req.user.role === 'guard' && req.user.employee_id !== session.guard_employee_id) {
+  if (scanOnlyUser(req) && req.user.employee_id !== session.guard_employee_id) {
     return err(res, 403, 'Only the on-duty guard can end this duty.');
   }
   if (!req.user && !terminalTokenOk(req, session)) {
@@ -300,7 +302,7 @@ const validDateStr = v => {
   return !isNaN(d) && d.toISOString().slice(0, 10) === v;
 };
 const validPassword = v => typeof v === 'string' && v.length >= 6 && v.length <= 72;
-router.get('/api/settings', auth, adminOnly, wrap(async (req, res) => {
+router.get('/api/settings', auth, requirePerm('settings.schedules','settings.holidays'), wrap(async (req, res) => {
   res.json({ schedules: await getSchedules(true), holidays: await getHolidays() });
 }));
 
@@ -308,7 +310,7 @@ router.get('/api/settings', auth, adminOnly, wrap(async (req, res) => {
 // No fixed High School / College pair anymore: the admin adds schedules
 // for any department and assigns one per employee. Seeded HS + College
 // (College default) come from the old hours setting at migration.
-router.get('/api/schedules', auth, attendanceRead, wrap(async (req, res) => {
+router.get('/api/schedules', auth, requirePerm('settings.schedules','attendance.view','employees.view','dashboard.view'), wrap(async (req, res) => {
   res.json(await getSchedules(true));
 }));
 function scheduleInput(req, res) {
@@ -391,7 +393,7 @@ function scheduleInput(req, res) {
 const schedDetail = x => x.mode === 'flexible' ? `${x.name} (flexible, multiple In/Out)`
   : x.mode === 'guard' ? `${x.name} (guard shift ${x.shift_start}–${x.shift_end})`
   : `${x.name} ${x.am_in}–${x.am_out} / ${x.pm_in}–${x.pm_out}${Number(x.grace_minutes || 0) > 0 ? ` (grace ${x.grace_minutes}m)` : ' (no grace)'}`;
-router.post('/api/schedules', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/schedules', auth, requirePerm('settings.schedules'), wrap(async (req, res) => {
   const input = scheduleInput(req, res); if (!input) return;
   const dup = await q(`SELECT id FROM schedules WHERE lower(name)=lower($1)`, [input.name]);
   if (dup.rows.length) return err(res, 409, 'A schedule with that name already exists.');
@@ -400,7 +402,7 @@ router.post('/api/schedules', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'schedule_create', schedDetail(r.rows[0]));
   res.json({ ...normSchedule(r.rows[0]), employee_count: 0 });
 }));
-router.put('/api/schedules/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/schedules/:id', auth, requirePerm('settings.schedules'), wrap(async (req, res) => {
   const input = scheduleInput(req, res); if (!input) return;
   const cur = await q(`SELECT * FROM schedules WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Schedule not found.');
@@ -448,7 +450,7 @@ router.put('/api/schedules/:id', auth, adminOnly, wrap(async (req, res) => {
   const withCount = (await getSchedules(true)).find(x => String(x.id) === String(req.params.id));
   res.json(withCount);
 }));
-router.delete('/api/schedules/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/schedules/:id', auth, requirePerm('settings.schedules'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM schedules WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Schedule not found.');
   if (cur.rows[0].is_default) {
@@ -462,7 +464,7 @@ router.delete('/api/schedules/:id', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'schedule_delete', schedDetail(cur.rows[0]));
   res.json({ ok: true });
 }));
-router.post('/api/schedules/:id/default', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/schedules/:id/default', auth, requirePerm('settings.schedules'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM schedules WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Schedule not found.');
   if (cur.rows[0].mode !== 'fixed') {
@@ -516,7 +518,7 @@ function holidayInput(req, res) {
 const holidayDetail = h => h.annual
   ? `${h.name} ${h.start_date.slice(5)} (annual, every year)`
   : `${h.name} ${h.start_date} to ${h.end_date}`;
-router.post('/api/holidays', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/holidays', auth, requirePerm('settings.holidays'), wrap(async (req, res) => {
   const input = holidayInput(req, res); if (!input) return;
   const clash = await holidayOverlap(input, null);
   if (clash) return err(res, 409, overlapMsg(clash));
@@ -535,7 +537,7 @@ const ANNUAL_PH_HOLIDAYS = [
   ['11-30', 'Bonifacio Day'], ['12-25', 'Christmas Day'],
   ['12-30', 'Rizal Day'],
 ];
-router.post('/api/holidays/annual', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/holidays/annual', auth, requirePerm('settings.holidays'), wrap(async (req, res) => {
   const year = T.todayPH().slice(0, 4);
   const added = [], skipped = [];
   for (const [md, name] of ANNUAL_PH_HOLIDAYS) {
@@ -556,7 +558,7 @@ router.post('/api/holidays/annual', auth, adminOnly, wrap(async (req, res) => {
     `Added ${added.length} annual holiday(s)${added.length ? ': ' + added.join(', ') : ''}; skipped ${skipped.length}`);
   res.json({ added, skipped, holidays: await getHolidays() });
 }));
-router.put('/api/holidays/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/holidays/:id', auth, requirePerm('settings.holidays'), wrap(async (req, res) => {
   const input = holidayInput(req, res); if (!input) return;
   const cur = await q(`SELECT * FROM holidays WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Holiday / suspension not found.');
@@ -567,7 +569,7 @@ router.put('/api/holidays/:id', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'holiday_edit', holidayDetail(input));
   res.json(normHoliday(r.rows[0]));
 }));
-router.delete('/api/holidays/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/holidays/:id', auth, requirePerm('settings.holidays'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM holidays WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Holiday / suspension not found.');
   const h = normHoliday(cur.rows[0]);
@@ -576,19 +578,141 @@ router.delete('/api/holidays/:id', auth, adminOnly, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+
+// ---------- roles & access (fix #50, Superuser only) ----------
+async function rolesPayload() {
+  const rows = (await q(`SELECT * FROM roles ORDER BY CASE builtin_key
+    WHEN 'superuser' THEN 0 WHEN 'admin' THEN 1 WHEN 'secretary' THEN 2
+    WHEN 'guard' THEN 3 WHEN 'user' THEN 4 ELSE 5 END, lower(name)`)).rows;
+  const counts = {};
+  for (const u of (await q(`SELECT role, custom_role_id, COUNT(*) AS c FROM users GROUP BY role, custom_role_id`)).rows) {
+    const key = u.role === 'custom' ? `custom:${u.custom_role_id}` : u.role;
+    counts[key] = Number(u.c);
+  }
+  return { catalog: PERMISSION_GROUPS.map(([group, items]) => ({
+      group, items: items.map(([key, label]) => ({ key, label })) })),
+    roles: rows.map(r => ({ id: r.id, name: r.name, builtin_key: r.builtin_key,
+      custom: !r.builtin_key, locked: r.builtin_key === 'superuser',
+      permissions: r.builtin_key === 'superuser' ? [...ALL_PERMISSIONS]
+        : parsePermissions(r.permissions, []),
+      account_count: counts[r.builtin_key || `custom:${r.id}`] || 0 })) };
+}
+router.get('/api/roles', auth, superOnly, wrap(async (req, res) => {
+  res.json(await rolesPayload());
+}));
+router.post('/api/roles', auth, superOnly, wrap(async (req, res) => {
+  const name = cleanStr(req.body && req.body.name, 60);
+  const permissions = cleanPermissions(req.body && req.body.permissions);
+  if (!name) return err(res, 400, 'Role name is required.');
+  if (!permissions) return err(res, 400, 'Permissions must be a list of access checkboxes.');
+  const dup = await q(`SELECT id FROM roles WHERE lower(name)=lower($1)`, [name]);
+  if (dup.rows.length) return err(res, 409, 'A role with that name already exists.');
+  const r = await q(`INSERT INTO roles (name, builtin_key, permissions) VALUES ($1,NULL,$2) RETURNING *`,
+    [name, JSON.stringify(permissions)]);
+  await audit(req.user.username, 'role_create', `${name} (${permissions.length} permission(s))`);
+  res.json({ role: { id: r.rows[0].id, name, custom: true, permissions },
+    ...(await rolesPayload()) });
+}));
+router.put('/api/roles/:id', auth, superOnly, wrap(async (req, res) => {
+  const cur = await q(`SELECT * FROM roles WHERE id=$1`, [req.params.id]);
+  if (!cur.rows.length) return err(res, 404, 'Role not found.');
+  const role = cur.rows[0];
+  if (role.builtin_key === 'superuser') {
+    return err(res, 403, 'Superuser always has full access and cannot be changed.');
+  }
+  const permissions = cleanPermissions(req.body && req.body.permissions);
+  if (!permissions) return err(res, 400, 'Permissions must be a list of access checkboxes.');
+  let name = role.name;
+  if (!role.builtin_key && req.body && req.body.name !== undefined) {
+    name = cleanStr(req.body.name, 60);
+    if (!name) return err(res, 400, 'Role name is required.');
+    const dup = await q(`SELECT id FROM roles WHERE lower(name)=lower($1) AND id<>$2`, [name, role.id]);
+    if (dup.rows.length) return err(res, 409, 'Another role already has that name.');
+  }
+  await q(`UPDATE roles SET name=$1, permissions=$2 WHERE id=$3`,
+    [name, JSON.stringify(permissions), role.id]);
+  // Sessions refresh: affected accounts (no per-user override) must
+  // log in again so their UI permissions match the new role access.
+  if (role.builtin_key) {
+    await q(`UPDATE users SET token_version=token_version+1
+      WHERE role=$1 AND permissions_override IS NULL AND id<>$2`, [role.builtin_key, req.user.id]);
+  } else {
+    await q(`UPDATE users SET token_version=token_version+1
+      WHERE role='custom' AND custom_role_id=$1 AND permissions_override IS NULL AND id<>$2`,
+      [role.id, req.user.id]);
+  }
+  await audit(req.user.username, 'role_update',
+    `${name} (${permissions.length} permission(s): ${permissions.join(', ') || 'none'})`);
+  res.json(await rolesPayload());
+}));
+router.delete('/api/roles/:id', auth, superOnly, wrap(async (req, res) => {
+  const cur = await q(`SELECT * FROM roles WHERE id=$1`, [req.params.id]);
+  if (!cur.rows.length) return err(res, 404, 'Role not found.');
+  const role = cur.rows[0];
+  if (role.builtin_key) return err(res, 403, 'Built-in roles cannot be deleted.');
+  const used = await q(`SELECT COUNT(*) AS c FROM users WHERE role='custom' AND custom_role_id=$1`, [role.id]);
+  if (Number(used.rows[0].c) > 0) return err(res, 409,
+    `${role.name} is assigned to ${used.rows[0].c} account(s). Change those accounts to another role first, then delete this role.`);
+  await q(`DELETE FROM roles WHERE id=$1`, [role.id]);
+  await audit(req.user.username, 'role_delete', role.name);
+  res.json(await rolesPayload());
+}));
+// Per-user Access override (fix #50): role default, or this account's
+// own checkbox set. Superuser target is locked full access.
+router.put('/api/users/:id/access', auth, superOnly, wrap(async (req, res) => {
+  const cur = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
+  if (!cur.rows.length) return err(res, 404, 'Account not found.');
+  const u = cur.rows[0];
+  if (u.role === 'superuser') return err(res, 403, 'Superuser always has full access and cannot be changed.');
+  const mode = req.body && req.body.mode;
+  let override = null;
+  if (mode === 'custom') {
+    override = cleanPermissions(req.body.permissions);
+    if (!override) return err(res, 400, 'Permissions must be a list of access checkboxes.');
+  } else if (mode !== 'role') {
+    return err(res, 400, 'Choose Use role default or Custom access for this account.');
+  }
+  await q(`UPDATE users SET permissions_override=$1,
+    token_version=token_version + ${String(req.user.id) === String(u.id) ? 0 : 1}
+    WHERE id=$2`, [override ? JSON.stringify(override) : null, u.id]);
+  await audit(req.user.username, 'user_access',
+    `${u.username}: ${override ? `custom access (${override.length} permission(s))` : 'role default'}`);
+  const fresh = (await q(`SELECT * FROM users WHERE id=$1`, [u.id])).rows[0];
+  res.json({ ok: true, username: u.username, mode,
+    permissions_override: override,
+    effective_permissions: await effectivePermissions(fresh) });
+}));
+async function parseRoleAssignment(value) {
+  if (['superuser','admin','secretary','guard','user'].includes(value)) {
+    return { role: value, custom_role_id: null, label: BUILTIN_ROLES[value].name };
+  }
+  const m = /^custom:(\d+)$/.exec(typeof value === 'string' ? value : '');
+  if (m) {
+    const r = await q(`SELECT * FROM roles WHERE id=$1 AND builtin_key IS NULL`, [m[1]]);
+    if (r.rows.length) return { role: 'custom', custom_role_id: r.rows[0].id, label: r.rows[0].name };
+  }
+  return null;
+}
+
 // ---------- accounts ----------
-router.get('/api/users', auth, adminOnly, wrap(async (req, res) => {
+router.get('/api/users', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
   // Every employee has an account (fix #21): list shows the linked
   // employee, type, department, and whether login is enabled yet
   // (password set) or still disabled.
-  const r = await q(`SELECT u.id, u.username, u.role, u.active, u.employee_id,
+  const r = await q(`SELECT u.id, u.username, u.role, u.custom_role_id, u.permissions_override, u.active, u.employee_id,
     (u.password_hash IS NOT NULL) AS login_enabled,
     e.name AS employee_name, e.employee_no, e.type AS employee_type,
     e.active AS employee_active, d.name AS department
     FROM users u LEFT JOIN employees e ON e.id=u.employee_id
     LEFT JOIN departments d ON d.id=e.department_id`);
-  const rank = { superuser: 0, admin: 1, secretary: 2, guard: 3, user: 4 };
-  res.json(r.rows.sort((a, b) => (rank[a.role] ?? 3) - (rank[b.role] ?? 3)
+  const rank = { superuser: 0, admin: 1, secretary: 2, custom: 3, guard: 4, user: 5 };
+  const rows = [];
+  for (const u of r.rows) rows.push({ ...u,
+    role_label: await roleLabelFor(u),
+    role_value: u.role === 'custom' ? `custom:${u.custom_role_id}` : u.role,
+    permissions_override: parsePermissions(u.permissions_override, null),
+    effective_permissions: await effectivePermissions(u) });
+  res.json(rows.sort((a, b) => (rank[a.role] ?? 3) - (rank[b.role] ?? 3)
     || a.username.localeCompare(b.username)));
 }));
 // Create Account + link to an existing employee (fix #22, fix #44
@@ -597,7 +721,7 @@ router.get('/api/users', auth, adminOnly, wrap(async (req, res) => {
 // superOnly), so only a Superuser can create another Superuser.
 // Guard/User must link an employee; Superuser/Admin/BOT Secretary
 // link optional.
-router.get('/api/users/linkable-employees', auth, adminOnly, wrap(async (req, res) => {
+router.get('/api/users/linkable-employees', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
   const r = await q(`SELECT e.id, e.employee_no, e.name, e.type, e.active,
       d.name AS department, u.username AS account_username, u.role AS account_role
     FROM employees e LEFT JOIN departments d ON d.id=e.department_id
@@ -610,15 +734,18 @@ router.get('/api/users/linkable-employees', auth, adminOnly, wrap(async (req, re
     without_account: rows.filter(e => !e.has_account).length,
     unlinked_accounts: unlinked.rows });
 }));
-router.post('/api/users', auth, adminOnly, wrap(async (req, res) => {
-  const { password, role, employee_id } = req.body || {};
+router.post('/api/users', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
+  const { password, employee_id } = req.body || {};
+  const assigned = await parseRoleAssignment(req.body && req.body.role);
+  const role = assigned ? assigned.role : null;
   const username = cleanStr(req.body && req.body.username, 32);
   if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
     return err(res, 400, 'Username must be 3–32 characters: letters, numbers, dot, dash, or underscore (no spaces).');
   }
   if (!validPassword(password)) return err(res, 400, 'Password must be 6–72 characters.');
-  if (!['superuser', 'admin', 'secretary', 'guard', 'user'].includes(role)) {
-    return err(res, 400, 'Role must be Superuser, Admin, BOT Secretary, Guard, or User.');
+  if (!assigned) return err(res, 400, 'Choose a valid role.');
+  if (role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can create another Superuser.');
   }
   let emp = null;
   if (employee_id) {
@@ -641,11 +768,11 @@ router.post('/api/users', auth, adminOnly, wrap(async (req, res) => {
   const dup = await q(`SELECT id FROM users WHERE lower(username)=lower($1)`, [username]);
   if (dup.rows.length) return err(res, 409, 'Username already exists.');
   const hash = await bcrypt.hash(password, 10);
-  const r = await q(`INSERT INTO users (username, password_hash, role, employee_id, active)
-    VALUES ($1,$2,$3,$4,$5) RETURNING id, username, role, active, employee_id`,
-    [username, hash, role, emp ? emp.id : null, ['superuser','admin','secretary'].includes(role) ? true : emp ? Boolean(emp.active) : true]);
+  const r = await q(`INSERT INTO users (username, password_hash, role, custom_role_id, employee_id, active)
+    VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, username, role, custom_role_id, active, employee_id`,
+    [username, hash, role, assigned.custom_role_id, emp ? emp.id : null, ['superuser','admin','secretary','custom'].includes(role) ? true : emp ? Boolean(emp.active) : true]);
   await audit(req.user.username, 'user_create',
-    `${username} (${role})${role === 'superuser' ? ' — FULL ACCESS' : ''}${emp ? ' linked to ' + emp.employee_no + ' ' + emp.name : ''}`);
+    `${username} (${assigned.label})${role === 'superuser' ? ' — FULL ACCESS' : ''}${emp ? ' linked to ' + emp.employee_no + ' ' + emp.name : ''}`);
   res.json(r.rows[0]);
 }));
 // Link / change-link / unlink an EXISTING account to an employee
@@ -656,10 +783,13 @@ router.post('/api/users', auth, adminOnly, wrap(async (req, res) => {
 // Guard/User by employee type; Admin/Superuser role is unchanged.
 // Sessions of the affected account die (token_version) when its link
 // or role changes — except your own, so you never log yourself out.
-router.put('/api/users/:id/link', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/users/:id/link', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Account not found.');
   const u = cur.rows[0];
+  if (u.role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can change a Superuser account.');
+  }
   const raw = req.body ? req.body.employee_id : undefined;
   if (raw === undefined) return err(res, 400, 'employee_id is required (an employee id, or null to unlink).');
   if (raw === null) {
@@ -701,14 +831,19 @@ router.put('/api/users/:id/link', auth, adminOnly, wrap(async (req, res) => {
 // Role change (Superuser only, fix #44): Superuser can be granted
 // and removed, but never on your own account (self lockout) and
 // never demoting the last active Superuser.
-router.put('/api/users/:id/role', auth, adminOnly, wrap(async (req, res) => {
-  const role = req.body && req.body.role;
-  if (!['superuser', 'admin', 'secretary', 'guard', 'user'].includes(role)) {
-    return err(res, 400, 'Role must be Superuser, Admin, BOT Secretary, Guard, or User.');
+router.put('/api/users/:id/role', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
+  const assigned = await parseRoleAssignment(req.body && req.body.role);
+  const role = assigned ? assigned.role : null;
+  if (!assigned) return err(res, 400, 'Choose a valid role.');
+  if (role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can create another Superuser.');
   }
   const cur = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Account not found.');
   const u = cur.rows[0];
+  if (u.role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can change a Superuser account.');
+  }
   if (String(req.user.id) === String(u.id)) return err(res, 400, 'You cannot change your own role.');
   if (u.role === 'superuser' && role !== 'superuser' && u.active) {
     const supers = await q(`SELECT COUNT(*) AS c FROM users WHERE role='superuser' AND active=TRUE`);
@@ -725,13 +860,15 @@ router.put('/api/users/:id/role', auth, adminOnly, wrap(async (req, res) => {
       return err(res, 400, 'That employee is Guard type — use the Guard role instead.');
     }
   }
-  const r = await q(`UPDATE users SET role=$1, token_version=token_version+1
-    WHERE id=$2 RETURNING id, username, role, active, employee_id`, [role, u.id]);
+  const r = await q(`UPDATE users SET role=$1, custom_role_id=$2,
+    permissions_override=NULL, token_version=token_version+1
+    WHERE id=$3 RETURNING id, username, role, custom_role_id, active, employee_id`,
+    [role, assigned.custom_role_id, u.id]);
   await audit(req.user.username, 'user_role',
-    `${u.username}: ${u.role} -> ${role}${role === 'superuser' ? ' — FULL ACCESS' : ''}`);
+    `${u.username}: ${await roleLabelFor(u)} -> ${assigned.label}${role === 'superuser' ? ' — FULL ACCESS' : ''}`);
   res.json(r.rows[0]);
 }));
-router.post('/api/users/:id/reset-password', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/users/:id/reset-password', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
   if (String(req.user.id) === String(req.params.id)) {
     return err(res, 400, 'Use Change My Password for your own account (it asks for your current password).');
   }
@@ -739,8 +876,11 @@ router.post('/api/users/:id/reset-password', auth, adminOnly, wrap(async (req, r
   if (!validPassword(password)) return err(res, 400, 'Password must be 6–72 characters.');
   const hash = await bcrypt.hash(password, 10);
   // Bump token_version: existing sessions for that account die at once.
-  const cur = await q(`SELECT username, password_hash FROM users WHERE id=$1`, [req.params.id]);
+  const cur = await q(`SELECT username, role, password_hash FROM users WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Account not found.');
+  if (cur.rows[0].role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can change a Superuser account.');
+  }
   const enabling = !cur.rows[0].password_hash;
   const r = await q(`UPDATE users SET password_hash=$1, token_version=token_version+1 WHERE id=$2 RETURNING username`,
     [hash, req.params.id]);
@@ -765,15 +905,18 @@ router.post('/api/users/me/password', auth, wrap(async (req, res) => {
     [hash, req.user.id]);
   await audit(req.user.username, 'user_change_password', req.user.username);
   const u = upd.rows[0];
-  res.json({ ok: true, token: signToken(u), user: publicUser(u) });
+  res.json({ ok: true, token: signToken(u), user: await publicUser(u) });
 }));
-router.post('/api/users/:id/active', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/users/:id/active', auth, requirePerm('accounts.manage'), wrap(async (req, res) => {
   if (typeof (req.body && req.body.active) !== 'boolean') return err(res, 400, 'active must be true or false.');
   if (String(req.user.id) === String(req.params.id) && !req.body.active) {
     return err(res, 400, 'You cannot deactivate your own account.');
   }
   const cur = await q(`SELECT * FROM users WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Account not found.');
+  if (cur.rows[0].role === 'superuser' && req.user.real_role !== 'superuser') {
+    return err(res, 403, 'Only a Superuser can change a Superuser account.');
+  }
   if (!req.body.active && cur.rows[0].role === 'superuser' && cur.rows[0].active) {
     const supers = await q(`SELECT COUNT(*) AS c FROM users WHERE role='superuser' AND active=TRUE`);
     if (Number(supers.rows[0].c) <= 1) return err(res, 409, 'This is the last active Superuser account — it cannot be deactivated.');
@@ -784,7 +927,7 @@ router.post('/api/users/:id/active', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, req.body.active ? 'user_activate' : 'user_deactivate', r.rows[0].username);
   res.json({ ok: true });
 }));
-router.get('/api/audit', auth, adminOnly, wrap(async (req, res) => {
+router.get('/api/audit', auth, requirePerm('activity.view'), wrap(async (req, res) => {
   const mapRow = a => ({ ...a, at: T.fmtTimePH(normInstant(a.created_at)), date: T.phDateStr(normInstant(a.created_at)) });
   if (req.query.limit !== undefined || req.query.offset !== undefined || req.query.q !== undefined || req.query.category !== undefined) {
     const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit)) || 20));
@@ -804,7 +947,7 @@ router.get('/api/audit', auth, adminOnly, wrap(async (req, res) => {
     const CATS = { employees: ['employee','qr','class_schedule'],
       attendance: ['log_'], dtr: ['dtr','qr_print'],
       settings: ['schedule','holiday','department','position','settings'],
-      accounts: ['user_','view_as','setup','auto_account','qr_login'], leave: ['leave_'] };
+      accounts: ['user_','role_','view_as','setup','auto_account','qr_login'], leave: ['leave_'] };
     const cat = CATS[String(req.query.category || '').toLowerCase()];
     if (cat) {
       const ors = cat.map(prefix => { params.push(prefix + '%'); return `action LIKE $${params.length}`; });
@@ -882,7 +1025,7 @@ async function leavePayload() {
         vacation_leave: byCode('VL'), sick_leave: byCode('SL') }; }),
     records: recs };
 }
-router.get('/api/leave', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/leave', auth, requirePerm('leave.view','leave.manage'), wrap(async (req, res) => {
   res.json(await leavePayload());
 }));
 const leaveNum = v => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 999 && Math.round(n*2) === n*2 ? n : null; };
@@ -893,7 +1036,7 @@ function leaveTypeInput(req, res) {
   if (!/^[A-Z]{2,4}$/.test(code)) { err(res, 400, 'Leave code must be 2–4 letters (e.g. EL).'); return null; }
   return { name, code };
 }
-router.post('/api/leave/types', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/leave/types', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const input = leaveTypeInput(req, res); if (!input) return;
   const dup = await q(`SELECT id FROM leave_types WHERE upper(code)=$1 OR lower(name)=lower($2)`,
     [input.code, input.name]);
@@ -904,7 +1047,7 @@ router.post('/api/leave/types', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'leave_type_create', `${input.name} (${input.code})`);
   res.json({ type: r.rows[0], ...(await leavePayload()) });
 }));
-router.put('/api/leave/types/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/leave/types/:id', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const input = leaveTypeInput(req, res); if (!input) return;
   const cur = await q(`SELECT * FROM leave_types WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Leave type not found.');
@@ -917,7 +1060,7 @@ router.put('/api/leave/types/:id', auth, adminOnly, wrap(async (req, res) => {
     `${cur.rows[0].name} (${cur.rows[0].code}) -> ${input.name} (${input.code})`);
   res.json(await leavePayload());
 }));
-router.delete('/api/leave/types/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/leave/types/:id', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM leave_types WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Leave type not found.');
   const recs = await q(`SELECT COUNT(*) AS c FROM leave_records WHERE leave_type_id=$1`, [req.params.id]);
@@ -930,7 +1073,7 @@ router.delete('/api/leave/types/:id', auth, adminOnly, wrap(async (req, res) => 
   await audit(req.user.username, 'leave_type_delete', `${cur.rows[0].name} (${cur.rows[0].code})`);
   res.json(await leavePayload());
 }));
-router.put('/api/leave/balance/:employeeId', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/leave/balance/:employeeId', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.employeeId);
   if (!emp) return err(res, 404, 'Employee not found.');
   const types = await leaveTypes();
@@ -963,7 +1106,7 @@ function leaveWorkingDays(from, to, holidays) {
   }
   return n;
 }
-router.post('/api/leave/records', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/leave/records', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const { employee_id, type, type_id, start_date, end_date, half_day, override } = req.body || {};
   // Fix #36: Official Leave (paid) deducts credits; LWP does not.
   const paid = !(req.body && (req.body.paid === false ||
@@ -1001,7 +1144,7 @@ router.post('/api/leave/records', auth, adminOnly, wrap(async (req, res) => {
     `${emp.employee_no} ${emp.name} ${paid ? lt.code + ' Official Leave' : 'LWP (Leave Without Pay)'} ${start_date} to ${end_date} (${days} day(s))${paid && override && bal < days ? ' OVERRIDE insufficient balance' : ''}${reason ? ' — '+reason : ''}`);
   res.json({ id: r.rows[0].id, days, paid, ...(await leavePayload()) });
 }));
-router.delete('/api/leave/records/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/leave/records/:id', auth, requirePerm('leave.manage'), wrap(async (req, res) => {
   const cur = await q(`SELECT lr.*, e.employee_no, e.name, lt.name AS type_name, lt.code AS type_code
     FROM leave_records lr JOIN employees e ON e.id=lr.employee_id
     LEFT JOIN leave_types lt ON lt.id=lr.leave_type_id WHERE lr.id=$1`, [req.params.id]);

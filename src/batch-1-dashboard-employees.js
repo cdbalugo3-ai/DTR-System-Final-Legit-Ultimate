@@ -9,7 +9,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
-const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, audit,
+const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, audit, requirePerm, hasPerm,
   getEmployee, logsFor, logsForMany, attachClassBlocks, validateClassBlocks,
   saveClassBlocks, parseClassScheduleCsv,
   normInstant, normDate, ctx, allEmployees, activeGuardSession, guardDutyInfo, T,
@@ -23,7 +23,7 @@ const router = express.Router();
 // 409 (was a DB unique-violation 500), missing rows are 404, and every
 // change is audited like the rest of Settings.
 const cleanName = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max || 80) : '');
-router.get('/api/departments', auth, attendanceRead, wrap(async (req, res) => {
+router.get('/api/departments', auth, requirePerm('settings.departments','attendance.view','employees.view','dashboard.view'), wrap(async (req, res) => {
   // Counted in JS: pg-mem cannot resolve the correlated alias (fix #18 —
   // this query 500'd on the in-memory fallback; Neon was unaffected).
   const r = await q(`SELECT * FROM departments ORDER BY name`);
@@ -36,7 +36,7 @@ router.get('/api/departments', auth, attendanceRead, wrap(async (req, res) => {
   res.json(r.rows.map(d => { const k = counts[d.id] || { c: 0, a: 0 };
     return { ...d, employee_count: k.c, active_employee_count: k.a }; }));
 }));
-router.post('/api/departments', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/departments', auth, requirePerm('settings.departments'), wrap(async (req, res) => {
   const name = cleanName(req.body && req.body.name);
   if (!name) return err(res, 400, 'Department name is required.');
   const dup = await q(`SELECT id FROM departments WHERE lower(name)=lower($1)`, [name]);
@@ -45,7 +45,7 @@ router.post('/api/departments', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'department_create', name);
   res.json(r.rows[0]);
 }));
-router.put('/api/departments/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/departments/:id', auth, requirePerm('settings.departments'), wrap(async (req, res) => {
   const name = cleanName(req.body && req.body.name);
   if (!name) return err(res, 400, 'Department name is required.');
   const cur = await q(`SELECT * FROM departments WHERE id=$1`, [req.params.id]);
@@ -56,7 +56,7 @@ router.put('/api/departments/:id', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'department_rename', `${cur.rows[0].name} -> ${name}`);
   res.json(r.rows[0]);
 }));
-router.delete('/api/departments/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/departments/:id', auth, requirePerm('settings.departments'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM departments WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Department not found.');
   const used = await q(`SELECT COUNT(*) AS c FROM employees WHERE department_id=$1`, [req.params.id]);
@@ -80,7 +80,7 @@ async function ensurePosition(name) {
   const r = await q(`INSERT INTO positions (name) VALUES ($1) RETURNING *`, [clean]);
   return { ...r.rows[0], created: true };
 }
-router.get('/api/positions', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/positions', auth, requirePerm('settings.positions','employees.view','employees.create','employees.edit'), wrap(async (req, res) => {
   // Counted in JS: pg-mem cannot resolve the correlated alias here.
   const r = await q(`SELECT * FROM positions ORDER BY lower(name)`);
   const counts = {};
@@ -93,14 +93,14 @@ router.get('/api/positions', auth, recordsOnly, wrap(async (req, res) => {
   res.json(r.rows.map(x => { const k = counts[x.name.toLowerCase()] || { c: 0, a: 0 };
     return { ...x, employee_count: k.c, active_employee_count: k.a }; }));
 }));
-router.post('/api/positions', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/positions', auth, requirePerm('settings.positions','employees.create','employees.edit'), wrap(async (req, res) => {
   const name = cleanName(req.body && req.body.name);
   if (!name) return err(res, 400, 'Position name is required.');
   const pos = await ensurePosition(name);
   if (pos.created) await audit(req.user.username, 'position_create', pos.name);
   res.json(pos);
 }));
-router.put('/api/positions/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/positions/:id', auth, requirePerm('settings.positions'), wrap(async (req, res) => {
   const name = cleanName(req.body && req.body.name);
   if (!name) return err(res, 400, 'Position name is required.');
   const cur = await q(`SELECT * FROM positions WHERE id=$1`, [req.params.id]);
@@ -112,7 +112,7 @@ router.put('/api/positions/:id', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'position_rename', `${cur.rows[0].name} -> ${name}`);
   res.json(r.rows[0]);
 }));
-router.delete('/api/positions/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/positions/:id', auth, requirePerm('settings.positions'), wrap(async (req, res) => {
   const cur = await q(`SELECT * FROM positions WHERE id=$1`, [req.params.id]);
   if (!cur.rows.length) return err(res, 404, 'Position not found.');
   const used = await q(`SELECT COUNT(*) AS c FROM employees WHERE lower(COALESCE(position,''))=lower($1)`, [cur.rows[0].name]);
@@ -140,8 +140,8 @@ function photoInvalid(photo) {
 // previewing as Admin) never receives account fields in employee
 // payloads — the Employees Account column is hidden for them too.
 function publicEmployee(req, emp) {
-  if (!emp || (req.user && req.user.role === 'superuser')) return emp;
-  const { account_id, account_username, account_role, account_active, ...pub } = emp;
+  if (!emp || (req.user && hasPerm(req, 'accounts.manage'))) return emp;
+  const { account_id, account_username, account_role, account_role_label, account_active, ...pub } = emp;
   return pub;
 }
 const EMP_NO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -216,7 +216,7 @@ async function resolveSchedule(e, schedules) {
     ? { start: sched.shiftStart, end: sched.shiftEnd } : null;
   return { schedule: sched };
 }
-router.get('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/employees', auth, requirePerm('employees.view'), wrap(async (req, res) => {
   // LEFT JOIN instead of EXISTS: pg-mem (in-memory fallback) cannot resolve
   // the correlated EXISTS against e.* and errors with column "e.id" missing.
   const lite = req.query.lite === '1';
@@ -231,11 +231,11 @@ router.get('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
     s.shift_start AS sched_shift_start, s.shift_end AS sched_shift_end,
     s.grace_minutes AS sched_grace_minutes,
     u.id AS account_id, u.username AS account_username, u.role AS account_role,
-    u.active AS account_active
+    COALESCE(r.name, u.role) AS account_role_label, u.active AS account_active
     FROM employees e LEFT JOIN departments d ON d.id=e.department_id
     LEFT JOIN qr_credentials qc ON qc.employee_id=e.id
     LEFT JOIN schedules s ON s.id=e.schedule_id
-    LEFT JOIN users u ON u.employee_id=e.id ORDER BY e.name`);
+    LEFT JOIN users u ON u.employee_id=e.id LEFT JOIN roles r ON r.id=u.custom_role_id ORDER BY e.name`);
   let rows = (await attachClassBlocks(r.rows.map(withSchedule))).map(e => publicEmployee(req, e));
   // ?lite=1 selects without the photo column at SQL level (fix #40) —
   // pickers/bulk lists never show photos.
@@ -266,7 +266,7 @@ router.get('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
   }
   res.json(rows);
 }));
-router.post('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
+router.post('/api/employees', auth, requirePerm('employees.create'), wrap(async (req, res) => {
   const e = cleanEmployee(req.body || {});
   if (!e.employee_no || !e.name) return err(res, 400, 'Employee number and name are required.');
   const fieldsErr = employeeFieldsInvalid(e);
@@ -288,7 +288,7 @@ router.post('/api/employees', auth, recordsOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'employee_create', `${e.employee_no} ${e.name}`);
   res.json(publicEmployee(req, await getEmployee(r.rows[0].id)));
 }));
-router.put('/api/employees/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/employees/:id', auth, requirePerm('employees.edit'), wrap(async (req, res) => {
   const cur = await getEmployee(req.params.id);
   if (!cur) return err(res, 404, 'Employee not found.');
   // Legacy clients send schedule='hs'/'college' without schedule_id:
@@ -350,7 +350,7 @@ router.put('/api/employees/:id', auth, adminOnly, wrap(async (req, res) => {
   }
   res.json(publicEmployee(req, await getEmployee(req.params.id)));
 }));
-router.post('/api/employees/:id/active', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/employees/:id/active', auth, requirePerm('employees.edit'), wrap(async (req, res) => {
   if (!req.body || typeof req.body.active !== 'boolean') {
     return err(res, 400, 'active must be true or false.');
   }
@@ -364,7 +364,7 @@ router.post('/api/employees/:id/active', auth, adminOnly, wrap(async (req, res) 
 // Recent attendance history for one employee (fix #8, ⋮ menu). Newest
 // first, capped at 50. Guard who recorded each log joined when present;
 // no QR payloads/tokens are ever returned here.
-router.get('/api/employees/:id/attendance', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/employees/:id/attendance', auth, requirePerm('employees.view'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   const r = await q(`SELECT al.id, al.log_date, al.slot, al.kind, al.scanned_at, al.source,
@@ -424,7 +424,7 @@ async function employeeDeleteInfo(req, emp) {
     : ['guard', 'user'].includes(linked.role) ? 'delete' : 'unlink';
   return { linked, counts, blocker, accountAction };
 }
-router.get('/api/employees/:id/delete-preview', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/employees/:id/delete-preview', auth, requirePerm('employees.delete'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   const info = await employeeDeleteInfo(req, emp);
@@ -433,13 +433,13 @@ router.get('/api/employees/:id/delete-preview', auth, recordsOnly, wrap(async (r
     counts: info.counts,
     account_action: info.accountAction,
     // Account identity stays Superuser-only (fix #45), even here.
-    ...(req.user.role === 'superuser' && info.linked
+    ...(hasPerm(req, 'accounts.manage') && info.linked
       ? { account_username: info.linked.username, account_role: info.linked.role } : {}),
     can_delete: !info.blocker,
     blocker: info.blocker,
   });
 }));
-router.delete('/api/employees/:id', auth, recordsOnly, wrap(async (req, res) => {
+router.delete('/api/employees/:id', auth, requirePerm('employees.delete'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   const info = await employeeDeleteInfo(req, emp);
@@ -495,7 +495,7 @@ function parseCsv(text) {
     return row;
   });
 }
-router.post('/api/employees/import', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/employees/import', auth, requirePerm('employees.import'), wrap(async (req, res) => {
   const rows = parseCsv(String(req.body.csv || '').replace(/^\uFEFF/, ''));
   if (rows.length > 1000) return err(res, 400, 'CSV import is capped at 1000 rows per file. Split it into smaller files.');
   if (!rows.length) return err(res, 400, 'CSV is empty. Expected header: employee_no,name,department,type,schedule,position,class_schedule');
@@ -547,7 +547,7 @@ router.post('/api/employees/import', auth, adminOnly, wrap(async (req, res) => {
 // ---------- part-time class schedule declaration (fix #23) ----------
 // Declared by Admin + Superuser ONLY (Admin gets this despite no
 // employee edit). Dedicated modal in Employees ⋮ menu / profile.
-router.put('/api/employees/:id/class-schedule', auth, recordsOnly, wrap(async (req, res) => {
+router.put('/api/employees/:id/class-schedule', auth, requirePerm('employees.schedule','employees.edit'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   if (emp.type !== 'parttime') return err(res, 400, 'Class schedule declaration is for part-time employees only.');
@@ -562,7 +562,7 @@ router.put('/api/employees/:id/class-schedule', auth, recordsOnly, wrap(async (r
 // employee_no,day,start,end — replaces the declared schedule for each
 // employee in the file. An employee with any invalid row is skipped
 // whole (old schedule kept); report lists applied + skipped reasons.
-router.post('/api/employees/class-schedules/import', auth, recordsOnly, wrap(async (req, res) => {
+router.post('/api/employees/class-schedules/import', auth, requirePerm('employees.schedule','employees.edit'), wrap(async (req, res) => {
   const rows = parseCsv((req.body && req.body.csv) || '');
   if (!rows.length) return err(res, 400, 'CSV is empty. Expected header: employee_no,day,start,end');
   const dayOf = tok => {
@@ -678,7 +678,7 @@ async function existingQr(emp) {
   const qrDataUrl = await QRCode.toDataURL(payload, { width: 320, margin: 1 });
   return { card: { employee: emp, qrDataUrl } }; // raw payload never sent to frontend
 }
-router.get('/api/employees/:id/qr', auth, adminOnly, wrap(async (req, res) => {
+router.get('/api/employees/:id/qr', auth, requirePerm('qr.view'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   const out = await existingQr(emp);
@@ -686,7 +686,7 @@ router.get('/api/employees/:id/qr', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'qr_view', emp.employee_no);
   res.json(out.card);
 }));
-router.post('/api/employees/:id/qr', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/employees/:id/qr', auth, requirePerm('qr.generate'), wrap(async (req, res) => {
   const emp = await getEmployee(req.params.id);
   if (!emp) return err(res, 404, 'Employee not found.');
   if (!emp.active) return err(res, 409, 'Employee is inactive. Reactivate them before generating a QR.');
@@ -699,7 +699,7 @@ router.post('/api/employees/:id/qr', auth, adminOnly, wrap(async (req, res) => {
 // never regenerated, so printed cards keep working. The UI sends ids
 // in chunks (progress bar); all_active_missing is the one-shot form.
 // Superuser only, same as every other QR endpoint (adminOnly).
-router.post('/api/employees/qr/bulk-create', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/employees/qr/bulk-create', auth, requirePerm('qr.bulk'), wrap(async (req, res) => {
   let ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
   const allMissing = Boolean(req.body && req.body.all_active_missing);
   if (allMissing) {
@@ -755,7 +755,7 @@ router.post('/api/employees/qr/bulk-create', auth, adminOnly, wrap(async (req, r
   res.json({ cards, created: cards.length, skipped_existing: skippedExisting,
     skipped_inactive: skippedInactive, skipped_not_found: skippedNotFound, skipped });
 }));
-router.post('/api/employees/qr/print', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/employees/qr/print', auth, requirePerm('qr.view'), wrap(async (req, res) => {
   let ids = Array.isArray(req.body.ids) ? req.body.ids : [];
   if (req.body.all_active) {
     const r = await q(`SELECT id FROM employees WHERE active=TRUE ORDER BY name`);
@@ -804,7 +804,7 @@ router.post('/api/employees/qr/print', auth, adminOnly, wrap(async (req, res) =>
 }));
 
 // ---------- dashboard ----------
-router.get('/api/dashboard', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/dashboard', auth, requirePerm('dashboard.view'), wrap(async (req, res) => {
   const today = T.todayPH();
   const [c, emps] = await Promise.all([ctx(today, today), allEmployees(true)]);
   const logsByEmp = await logsForMany(emps.map(e => Number(e.id)),

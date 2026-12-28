@@ -17,6 +17,8 @@ let holidayById = {}, deptById = {}, userById = {}, posById = {}, schedById = {}
 let settingsSeq = 0;
 let settingsSection = 'setHours'; // remembered for the session
 let settingsSearch = {}; // per-section list filter, kept across refreshes (fix #25)
+let rolesData = null; // fix #50 roles + permission catalog (Superuser)
+let selectedRoleId = null;
 // Client-side list filter: hides non-matching rows in place (input,
 // focus and scroll stay), with a no-match line. Lists that grow
 // (accounts/departments/positions/holidays/schedules) get a search box.
@@ -115,13 +117,22 @@ const SETTINGS_TABS = [
   ['setPositions', 'Positions', '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V6a3 3 0 0 1 3-3v0a3 3 0 0 1 3 3v2M3 13h18"/>'],
   ['setLeave', 'Leave', '<path d="M12 21c-4-3.5-8-6.6-8-11a5 5 0 0 1 8-3.6A5 5 0 0 1 20 10c0 4.4-4 7.5-8 11z"/>'],
 ];
+function allowedSettingsTabs() {
+  return SETTINGS_TABS.filter(([id]) =>
+    id === 'setHours' ? can('settings.schedules')
+    : id === 'setHolidays' ? can('settings.holidays')
+    : id === 'setAccounts' ? can('accounts.manage')
+    : id === 'setDepts' ? canAny('settings.departments','employees.view')
+    : id === 'setPositions' ? can('settings.positions')
+    : id === 'setLeave' ? canAny('leave.view','leave.manage') : false);
+}
 function settingsTabIcon(paths) {
   return `<svg class="set-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 }
 // Show one section only; instant, no fetch. Also usable as a deep link
 // (openSettingsSection('setAccounts')) before/without a re-render.
 function showSettingsSection(id, focusTab) {
-  if (!SETTINGS_TABS.some(([x]) => x === id)) id = 'setHours';
+  if (!allowedSettingsTabs().some(([x]) => x === id)) id = (allowedSettingsTabs()[0] || ['setHours'])[0];
   settingsSection = id;
   document.querySelectorAll('.set-tab').forEach(t => {
     const on = t.dataset.section === id;
@@ -135,7 +146,7 @@ function showSettingsSection(id, focusTab) {
   });
 }
 function openSettingsSection(id) {
-  settingsSection = SETTINGS_TABS.some(([x]) => x === id) ? id : 'setHours';
+  settingsSection = SETTINGS_TABS.some(([x]) => x === id) ? id : (allowedSettingsTabs()[0] || ['setHours'])[0];
   if (currentPage === 'settings' && document.querySelector('.set-tab')) showSettingsSection(settingsSection);
   else go('settings');
 }
@@ -154,7 +165,8 @@ const AUDIT_LABEL = {
   user_link: 'Account linked to employee', user_unlink: 'Account unlinked',
   user_change_password: 'Password changed', user_activate: 'Account activated',
   user_deactivate: 'Account deactivated',
-  user_role: 'Account role changed', view_as: 'View-as preview',
+  user_role: 'Account role changed', user_access: 'Account access changed',
+  role_create: 'Role added', role_update: 'Role access changed', role_delete: 'Role deleted', view_as: 'View-as preview',
   leave_balance: 'Leave balances set', leave_type_create: 'Leave type added',
   leave_type_edit: 'Leave type edited', leave_type_delete: 'Leave type deleted', leave_record: 'Leave recorded', leave_delete: 'Leave deleted (balance restored)',
   employee_create: 'Employee added',
@@ -307,7 +319,8 @@ function holidayRowHtml(x) {
       <button onclick="deleteHoliday(${x.id})">Delete</button>`)}</div>`;
 }
 function accountRowHtml(u) {
-  const meta = [u.employee_name, u.employee_type ? typeLabel(u.employee_type) : '',
+  const meta = [u.role_label || roleLabel(u.role), u.permissions_override ? 'Custom access' : '',
+    u.employee_name, u.employee_type ? typeLabel(u.employee_type) : '',
     u.department, u.active ? '' : 'Deactivated',
     u.employee_active === false ? 'Employee inactive' : ''].filter(Boolean).join(' · ');
   return `<div class="set-row"><div class="avatar">${initials(u.username)}</div>
@@ -316,10 +329,11 @@ function accountRowHtml(u) {
     ${setMenu(`
       ${!(me && u.id === me.id) ? `<label>Role</label>
         <select aria-label="Role for ${esc(u.username)}" onchange="changeUserRole(${u.id},this)">
-          ${['superuser', 'admin', 'secretary', 'guard', 'user'].map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${roleLabel(r)}</option>`).join('')}
+          ${roleOptionsHtml(u.role_value || u.role)}
         </select>` : ''}
+      ${isSuper() && u.role !== 'superuser' ? `<button onclick="userAccessModal(${u.id})">Access${u.permissions_override ? ' (custom)' : ''}</button>` : ''}
       ${u.employee_id
-        ? `<button onclick="linkAccountModal(${u.id})">Change Link</button>${['admin', 'secretary', 'superuser'].includes(u.role) ? `<button onclick="unlinkAccount(${u.id})">Unlink</button>` : ''}`
+        ? `<button onclick="linkAccountModal(${u.id})">Change Link</button>${!['guard', 'user'].includes(u.role) ? `<button onclick="unlinkAccount(${u.id})">Unlink</button>` : ''}`
         : `<button onclick="linkAccountModal(${u.id})">Link Employee</button>`}
       ${me && u.id === me.id ? `<button onclick="changePwModal()">Change My Password</button>`
         : `<button onclick="resetPwModal(${u.id})">${u.login_enabled ? 'Reset Password' : 'Set Password'}</button>
@@ -390,31 +404,161 @@ function auditUrl(offset) {
     (auditQuery ? '&q=' + encodeURIComponent(auditQuery) : '');
 }
 function refreshSettings() { return renderPage(renderSettings); }
+
+// ---------- Roles & Access (fix #50) ----------
+function roleOptionsHtml(selected) {
+  const builtins = [['superuser','Superuser'],['admin','Admin'],['secretary','BOT Secretary'],
+    ['guard','Guard'],['user','User']].filter(([v]) => v !== 'superuser' || isSuper());
+  const customs = ((rolesData && rolesData.roles) || []).filter(r => r.custom)
+    .map(r => [`custom:${r.id}`, r.name]);
+  return [...builtins, ...customs].map(([v, label]) =>
+    `<option value="${v}" ${selected === v ? 'selected' : ''}>${esc(label)}</option>`).join('');
+}
+function roleValueLabel(value) {
+  const custom = ((rolesData && rolesData.roles) || []).find(r => `custom:${r.id}` === value);
+  return custom ? custom.name : roleLabel(value);
+}
+function permissionCheckboxesHtml(selected, locked, prefix) {
+  const set = new Set(selected || []);
+  return ((rolesData && rolesData.catalog) || []).map(g => `
+    <fieldset class="perm-group"><legend>${esc(g.group)}</legend>
+      ${g.items.map(item => `<label class="perm-check">
+        <input type="checkbox" class="${prefix}-perm" value="${item.key}"
+          ${set.has(item.key) ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+        <span>${esc(item.label)}</span></label>`).join('')}
+    </fieldset>`).join('');
+}
+function checkedPermissions(prefix) {
+  return [...document.querySelectorAll(`.${prefix}-perm:checked`)].map(x => x.value);
+}
+function rolesAccessHtml() {
+  if (!isSuper() || !rolesData) return '';
+  const roles = rolesData.roles || [];
+  if (!roles.some(r => String(r.id) === String(selectedRoleId))) {
+    selectedRoleId = (roles.find(r => r.builtin_key === 'admin') || roles[0] || {}).id;
+  }
+  const role = roles.find(r => String(r.id) === String(selectedRoleId));
+  if (!role) return '';
+  return `<div class="roles-access">
+    <div class="set-head"><div><h3>Roles & Access</h3>
+      <p class="sub">Check what each role can access. Superuser is always full access. Saving a role logs affected accounts out so their access refreshes.</p></div>
+      <div class="set-head-actions"><button class="btn" onclick="addRoleModal()">+ Add Role</button></div></div>
+    <div class="role-picker" role="tablist" aria-label="Roles">
+      ${roles.map(r => `<button type="button" class="role-pick${String(r.id) === String(role.id) ? ' on' : ''}"
+        onclick="selectRoleAccess(${r.id})">${esc(r.name)}<span>${r.account_count} account(s)${r.locked ? ' · locked' : ''}</span></button>`).join('')}
+    </div>
+    ${role.custom ? `<div class="field"><label>Role Name</label>
+      <input id="roleName" maxlength="60" value="${esc(role.name)}"></div>` : ''}
+    <div class="perm-grid">${permissionCheckboxesHtml(role.permissions, role.locked, 'role')}</div>
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      <span>${role.custom ? `<button class="ghost" style="color:var(--red)" onclick="deleteRole(${role.id})">Delete Role</button>` : ''}</span>
+      <button class="btn" ${role.locked ? 'disabled title="Superuser always has full access"' : `onclick="saveRoleAccess(${role.id}, this)"`}>Save ${esc(role.name)} Access</button>
+    </div>
+  </div><hr class="set-sep">`;
+}
+function selectRoleAccess(id) { selectedRoleId = id; refreshSettings(); }
+async function saveRoleAccess(id, btn) {
+  const role = ((rolesData && rolesData.roles) || []).find(r => String(r.id) === String(id));
+  await withBusy(btn, async () => {
+    try {
+      rolesData = await api(`/api/roles/${id}`, { method: 'PUT', body: {
+        name: role && role.custom ? $('#roleName').value : undefined,
+        permissions: checkedPermissions('role') } });
+      toast(`${role ? role.name : 'Role'} access saved. Affected accounts will log in again.`);
+      refreshSettings();
+    } catch (e) { toast(e.message); }
+  }, 'Saving…');
+}
+function addRoleModal() {
+  showModal(`<h3>Add Role</h3><p class="sub">Name the role, then check what it can access.</p>
+    <div class="err" id="roleErr"></div>
+    <div class="field"><label>Role Name</label><input id="newRoleName" maxlength="60" placeholder="e.g. HR Assistant"></div>
+    <div class="perm-grid">${permissionCheckboxesHtml([], false, 'newrole')}</div>
+    <div class="row"><button class="ghost" onclick="hideModal()">Cancel</button>
+    <button class="btn" id="roleSave">Add Role</button></div>`, true);
+  $('#roleSave').onclick = ev => withBusy(ev.currentTarget, async () => {
+    try {
+      const out = await api('/api/roles', { method: 'POST', body: {
+        name: $('#newRoleName').value, permissions: checkedPermissions('newrole') } });
+      rolesData = out; selectedRoleId = out.role.id;
+      hideModal(); toast('Role added. Assign it in Create Account or an account Role menu.');
+      refreshSettings();
+    } catch (e) { const b = $('#roleErr'); b.textContent = e.message; b.style.display = 'block'; }
+  }, 'Adding…');
+}
+async function deleteRole(id) {
+  const role = ((rolesData && rolesData.roles) || []).find(r => String(r.id) === String(id));
+  const ok = await confirmDialog({ title: 'Delete role?',
+    message: `${role ? role.name : 'This role'} will be removed. If accounts still use it, change those accounts to another role first.`,
+    confirmText: 'Delete Role', danger: true });
+  if (!ok) return;
+  try {
+    rolesData = await api(`/api/roles/${id}`, { method: 'DELETE' });
+    selectedRoleId = null; toast('Role deleted.'); refreshSettings();
+  } catch (e) { toast(e.message); }
+}
+function userAccessModal(id) {
+  const u = userById[id]; if (!u || !rolesData) return;
+  const custom = Boolean(u.permissions_override);
+  showModal(`<h3>Access — ${esc(u.username)}</h3>
+    <p class="sub">Role: ${esc(u.role_label || roleLabel(u.role))}. Use the role default, or give this account its own checkbox access. Saving logs this account out so access refreshes.</p>
+    <div class="err" id="accessErr"></div>
+    <label class="check-row"><input type="radio" name="accessMode" value="role" ${custom ? '' : 'checked'}> Use role default</label>
+    <label class="check-row"><input type="radio" name="accessMode" value="custom" ${custom ? 'checked' : ''}> Custom access for this account</label>
+    <div class="perm-grid" id="userPermGrid">${permissionCheckboxesHtml(
+      u.permissions_override || u.effective_permissions || [], false, 'useraccess')}</div>
+    <div class="row"><button class="ghost" onclick="hideModal()">Cancel</button>
+    <button class="btn" id="accessSave">Save Access</button></div>`, true);
+  const sync = () => {
+    const isCustom = document.querySelector('input[name="accessMode"]:checked').value === 'custom';
+    document.querySelectorAll('.useraccess-perm').forEach(x => x.disabled = !isCustom);
+    $('#userPermGrid').style.opacity = isCustom ? '1' : '.55';
+  };
+  document.querySelectorAll('input[name="accessMode"]').forEach(x => x.onchange = sync);
+  sync();
+  $('#accessSave').onclick = ev => withBusy(ev.currentTarget, async () => {
+    const mode = document.querySelector('input[name="accessMode"]:checked').value;
+    try {
+      await api(`/api/users/${id}/access`, { method: 'PUT', body: {
+        mode, permissions: mode === 'custom' ? checkedPermissions('useraccess') : undefined } });
+      hideModal(); toast(mode === 'custom' ? 'Custom access saved.' : 'Access reset to role default.');
+      refreshSettings();
+    } catch (e) { const b = $('#accessErr'); b.textContent = e.message; b.style.display = 'block'; }
+  }, 'Saving…');
+}
+let customPreviewLoadedFor = null;
+async function loadCustomPreviewRoles() {
+  if (!me || me.real_role !== 'superuser' || customPreviewLoadedFor === me.id) return;
+  customPreviewLoadedFor = me.id;
+  try {
+    const data = await api('/api/roles');
+    rolesData = data;
+    const wrap = $('#previewWrap');
+    if (!wrap) return;
+    wrap.querySelectorAll('[data-preview^="custom:"]').forEach(x => x.remove());
+    const exitBtn = $('#exitPreviewMenuBtn');
+    for (const r of data.roles.filter(x => x.custom)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'menuitem');
+      b.dataset.preview = `custom:${r.id}`;
+      b.innerHTML = `${esc(r.name)}<span>Custom role</span>`;
+      b.onclick = () => { closeWhoMenu(); switchViewAs(b.dataset.preview); };
+      wrap.insertBefore(b, exitBtn);
+    }
+  } catch (e) { customPreviewLoadedFor = null; }
+}
+
 async function renderSettings() {
   const seq = ++settingsSeq;
-  // Admin (fix #25 audit): Departments view-only was in the role matrix
-  // but unreachable — Settings nav was hidden and go() redirected away.
-  // Admin now lands here: departments list only, no edit controls, and
-  // none of the Superuser settings APIs are called.
-  if (me && me.role === 'admin') {
-    const [depts, leave] = await Promise.all([api('/api/departments'), api('/api/leave')]);
-    if (seq !== settingsSeq || currentPage !== 'settings') return;
-    departments = depts;
-    leaveTypes = leave.types || [];
-    $('#main').innerHTML = `
-    <div class="topbar"><div><div class="date">Admin access: view only</div><h2>Departments & Leave</h2></div></div>
-    <div class="card set-section">${setHead('Departments', 'Used in employee records and filters · managed by the Superuser', '')}
-      ${setSearchHtml('depts', 'Search departments')}
-      <div class="feed set-feed" data-set-feed="depts">${depts.length ? depts.map(d => `
-        <div class="set-row"><div class="set-row-main"><b>${esc(d.name)}</b><span>${countLabel(d)}</span></div></div>`).join('')
-        : '<div class="empty">No departments yet.</div>'}</div></div>
-    <div class="card set-section" style="margin-top:16px">${leaveSectionHtml(leave, true)}</div>`;
-    wireSettingsSearch();
-    return;
-  }
+  const emptyLeave = { types: [], employees: [], records: [] };
   const [settings, users, depts, linkable, positions, leave] = await Promise.all([
-    api('/api/settings'), api('/api/users'), api('/api/departments'),
-    api('/api/users/linkable-employees'), api('/api/positions'), api('/api/leave')]);
+    canAny('settings.schedules','settings.holidays') ? api('/api/settings') : { schedules: [], holidays: [] },
+    can('accounts.manage') ? api('/api/users') : [],
+    canAny('settings.departments','employees.view','attendance.view','dashboard.view') ? api('/api/departments') : [],
+    can('accounts.manage') ? api('/api/users/linkable-employees') : { employees: [], without_account: 0, unlinked_accounts: [] },
+    canAny('settings.positions','employees.view','employees.create','employees.edit') ? api('/api/positions') : [],
+    canAny('leave.view','leave.manage') ? api('/api/leave') : emptyLeave]);
+  if (isSuper()) rolesData = await api('/api/roles');
   if (seq !== settingsSeq || currentPage !== 'settings') return; // stale / navigated away
   departments = depts;
   holidayById = Object.fromEntries(settings.holidays.map(x => [x.id, x]));
@@ -428,7 +572,7 @@ async function renderSettings() {
   window._linkableEmps = linkable.employees;
   window._withoutAccount = linkable.without_account;
   window._unlinkedAccounts = linkable.unlinked_accounts || [];
-  if (!SETTINGS_TABS.some(([x]) => x === settingsSection)) settingsSection = 'setHours';
+  if (!allowedSettingsTabs().some(([x]) => x === settingsSection)) settingsSection = (allowedSettingsTabs()[0] || ['setHours'])[0];
   const navTab = ([id, label, icon]) => `<button type="button" role="tab" id="tab-${id}"
     class="set-tab${settingsSection === id ? ' on' : ''}" data-section="${id}"
     aria-selected="${settingsSection === id}" aria-controls="${id}"
@@ -436,7 +580,7 @@ async function renderSettings() {
   const secAttrs = id => `class="card set-section" id="${id}" role="tabpanel" aria-labelledby="tab-${id}"${settingsSection === id ? '' : ' hidden'}`;
   $('#main').innerHTML = `
   <div class="topbar"><div><div class="date">Schedules, holidays & suspensions, accounts</div><h2>Settings</h2></div></div>
-  <div class="set-nav" role="tablist" aria-label="Settings sections">${SETTINGS_TABS.map(navTab).join('')}</div>
+  <div class="set-nav" role="tablist" aria-label="Settings sections">${allowedSettingsTabs().map(navTab).join('')}</div>
   <div class="set-sections">
     <div ${secAttrs('setHours')}>${setHead('Working Hours / Schedules',
       'Monday–Saturday · Sunday off · assign per employee',
@@ -462,7 +606,7 @@ async function renderSettings() {
         return setGroup('Annual Holidays', annual.length, annual.map(holidayRowHtml).join(''))
           + setGroup('Holidays & Suspensions', once.length, once.map(holidayRowHtml).join('')); })()}
       </div></div>
-    <div ${secAttrs('setAccounts')}>${setHead('Accounts',
+    <div ${secAttrs('setAccounts')}>${rolesAccessHtml()}${setHead('Accounts',
       'Created manually here only — link each account to an employee',
       '<button class="btn" onclick="addUserModal()">+ Create Account</button>')}
       ${window._withoutAccount ? setGroup('Employees Without an Account', window._withoutAccount,
@@ -474,18 +618,18 @@ async function renderSettings() {
           </div>`).join(''), false) : ''}
       ${setSearchHtml('accounts', 'Search accounts (username, employee, role, department)')}
       <div data-set-feed="accounts">
-      ${[['superuser','Superuser'],['admin','Admin'],['secretary','BOT Secretary'],['guard','Guard'],['user','User']]
+      ${[['superuser','Superuser'],['admin','Admin'],['secretary','BOT Secretary'],['custom','Custom Roles'],['guard','Guard'],['user','User']]
         .map(([role, label]) => { const list = users.filter(u => u.role === role);
           return list.length ? setGroup(label, list.length, list.map(accountRowHtml).join('')) : ''; }).join('')}
       </div></div>
     <div ${secAttrs('setDepts')}>${setHead('Departments',
-      'Used in employee records and filters',
-      `<button class="btn" onclick="addNameModal('department')">+ Add Department</button>`)}
+      can('settings.departments') ? 'Used in employee records and filters' : 'Used in employee records and filters · view only',
+      can('settings.departments') ? `<button class="btn" onclick="addNameModal('department')">+ Add Department</button>` : '')}
       ${setSearchHtml('depts', 'Search departments')}
       <div class="feed set-feed" data-set-feed="depts">${depts.length ? depts.map(d => `
         <div class="set-row"><div class="set-row-main"><b>${esc(d.name)}</b><span>${countLabel(d)}</span></div>
-        ${setMenu(`<button onclick="renameDept(${d.id})">Rename</button>
-          <button ${d.employee_count ? 'disabled title="Still has employees — move them first"' : `onclick="deleteDept(${d.id})"`}>Delete</button>`)}
+        ${can('settings.departments') ? setMenu(`<button onclick="renameDept(${d.id})">Rename</button>
+          <button ${d.employee_count ? 'disabled title="Still has employees — move them first"' : `onclick="deleteDept(${d.id})"`}>Delete</button>`) : ''}
         </div>`).join('')
         : '<div class="empty">No departments yet.</div>'}</div></div>
     <div ${secAttrs('setPositions')}>${setHead('Positions',
@@ -498,7 +642,7 @@ async function renderSettings() {
           <button onclick="deletePosition(${x.id})">Delete</button>`)}
         </div>`).join('')
         : '<div class="empty">No positions yet.</div>'}</div></div>
-    <div ${secAttrs('setLeave')}>${leaveSectionHtml(leave, false)}</div>
+    <div ${secAttrs('setLeave')}>${leaveSectionHtml(leave, !can('leave.manage'))}</div>
   </div>`;
   const tabs = [...document.querySelectorAll('.set-tab')];
   tabs.forEach((t, i) => {
@@ -928,14 +1072,14 @@ async function changeUserRole(id, sel) {
   const u = userById[id];
   const role = sel.value;
   const ok = await confirmDialog({ title: 'Change account role?',
-    message: `${u ? u.username : 'This account'} will become ${roleLabel(role)} and be logged out everywhere.` +
+    message: `${u ? u.username : 'This account'} will become ${roleValueLabel(role)} and be logged out everywhere.` +
       (role === 'superuser' ? ' WARNING: Superuser has FULL ACCESS to everything, including accounts and settings.' : '') +
       (u && u.role === 'superuser' && role !== 'superuser' ? ' They will lose full access.' : ''),
     confirmText: 'Change Role', danger: role === 'superuser' });
   if (!ok) { refreshSettings(); return; }
   try {
     await api(`/api/users/${id}/role`, { method: 'PUT', body: { role } });
-    toast(`Role changed to ${roleLabel(role)}.`);
+    toast(`Role changed to ${roleValueLabel(role)}.`);
     refreshSettings();
   } catch (e) { toast(e.message); refreshSettings(); }
 }
@@ -944,17 +1088,11 @@ async function changeUserRole(id, sel) {
 // Employees without an account are listed first.
 function addUserModal(prefillEmployeeId) {
   const emps = window._linkableEmps || [];
-  showModal(`<h3>Create Account</h3><p class="sub">Link the account to an existing employee (required for Guard/User, optional for Superuser/Admin/BOT Secretary). Superuser = FULL ACCESS to everything. BOT Secretary = Attendance view only. User = QR only, no system access.</p>
+  showModal(`<h3>Create Account</h3><p class="sub">Link the account to an existing employee (required for Guard/User, optional for other roles). Access follows the role checkboxes in Roles & Access.</p>
     <div class="err" id="userErr"></div>
     <div class="field"><label>Username</label><input id="uName" maxlength="32" placeholder="letters, numbers, . _ -"></div>
     ${pwField('uPass', 'Password')}${pwField('uPass2', 'Confirm Password')}
-    <div class="field"><label>Role</label><select id="uRole">
-      <option value="user">User (QR only)</option>
-      <option value="guard">Guard (scan terminal)</option>
-      <option value="admin">Admin (limited records)</option>
-      <option value="secretary">BOT Secretary (Attendance view only)</option>
-      <option value="superuser">Superuser (full access)</option>
-    </select></div>
+    <div class="field"><label>Role</label><select id="uRole">${roleOptionsHtml('user')}</select></div>
     <div class="field"><label>Link to Employee</label>
       <input id="uEmpSearch" placeholder="Search name or employee number" autocomplete="off">
       <select id="uEmp" size="6" style="margin-top:8px"></select>
@@ -970,15 +1108,15 @@ function addUserModal(prefillEmployeeId) {
       (!term || e.name.toLowerCase().includes(term) ||
         e.employee_no.toLowerCase().includes(term)));
     $('#uEmp').innerHTML =
-      (['superuser','admin','secretary'].includes(role) ? '<option value="">— No linked employee —</option>' : '') +
+      (!['guard','user'].includes(role) ? '<option value="">— No linked employee —</option>' : '') +
       list.map(e => `<option value="${e.id}" ${e.has_account ? 'disabled' : ''}
         ${String(prefillEmployeeId) === String(e.id) ? 'selected' : ''}>${esc(e.name)} (${esc(e.employee_no)}) · ${typeLabel(e.type)}${e.department ? ' · ' + esc(e.department) : ''}${e.active ? '' : ' · Inactive'}${e.has_account ? ' · has account ' + esc(e.account_username) : ' · no account'}</option>`).join('') ||
       '<option value="">No employees match</option>';
     if (prefillEmployeeId && list.some(e => String(e.id) === String(prefillEmployeeId) && !e.has_account)) {
       $('#uEmp').value = prefillEmployeeId;
     }
-    $('#uEmpHint').textContent = ['superuser','admin','secretary'].includes(role)
-      ? roleLabel(role) + ' link is optional.' + (role === 'superuser' ? ' WARNING: Superuser has FULL ACCESS.' : '') + ' Employees without an account are listed first.'
+    $('#uEmpHint').textContent = !['guard','user'].includes(role)
+      ? roleValueLabel(role) + ' link is optional.' + (role === 'superuser' ? ' WARNING: Superuser has FULL ACCESS.' : '') + ' Employees without an account are listed first.'
       : 'Employees without an account are listed first; those with an account cannot be linked again.';
   };
   $('#uRole').onchange = renderEmps;
@@ -989,7 +1127,7 @@ function addUserModal(prefillEmployeeId) {
     const fail = msg => { errBox.textContent = msg; errBox.style.display = 'block'; };
     if ($('#uPass').value !== $('#uPass2').value) return fail('Passwords do not match.');
     const empVal = $('#uEmp').value;
-    if (!['superuser','admin','secretary'].includes($('#uRole').value) && !empVal) {
+    if (['guard','user'].includes($('#uRole').value) && !empVal) {
       return fail('Link this account to an existing employee first.');
     }
     if ($('#uRole').value === 'superuser') {
@@ -1016,10 +1154,10 @@ function linkAccountModal(accountId) {
   if (!u) return;
   const emps = window._linkableEmps || [];
   showModal(`<h3>${u.employee_id ? 'Change Link' : 'Link Employee'}</h3>
-    <p class="sub">Account: <b>${esc(u.username)}</b> · ${roleLabel(u.role)}${u.employee_name ? ' · currently linked to ' + esc(u.employee_name) : ' · not linked to any employee'}.
+    <p class="sub">Account: <b>${esc(u.username)}</b> · ${esc(u.role_label || roleLabel(u.role))}${u.employee_name ? ' · currently linked to ' + esc(u.employee_name) : ' · not linked to any employee'}.
     ${['guard', 'user'].includes(u.role)
       ? 'Role follows the employee type (Guard type → Guard, otherwise User).'
-      : 'Role stays ' + roleLabel(u.role) + '.'}</p>
+      : 'Role stays ' + (u.role_label || roleLabel(u.role)) + '.'}</p>
     <div class="err" id="linkErr"></div>
     <div class="field"><label>Employee</label>
       <input id="linkEmpSearch" placeholder="Search name or employee number" autocomplete="off">
@@ -1065,7 +1203,7 @@ function linkExistingModal(employeeId) {
     <div class="err" id="linkErr"></div>
     <div class="field"><label>Unlinked Account</label>
       <select id="linkAcct" size="6">${accounts.map(a =>
-        `<option value="${a.id}">${esc(a.username)} · ${roleLabel(a.role)}${a.active ? '' : ' · Deactivated'}</option>`).join('')}</select></div>
+        `<option value="${a.id}">${esc(a.username)} · ${esc(a.role_label || roleLabel(a.role))}${a.active ? '' : ' · Deactivated'}</option>`).join('')}</select></div>
     <div class="row"><button class="ghost" onclick="hideModal()">Cancel</button>
     <button class="btn" id="linkSave">Link Account</button></div>`);
   $('#linkSave').onclick = ev => withBusy(ev.currentTarget, async () => {
@@ -1172,8 +1310,8 @@ function verifyAdminPassword() {
 $('#exitTerminalBtn').onclick = async () => {
   if (isPreview()) { closeTerminal(); switchViewAs(''); return; }
   if (termPublic || !me) { closeTerminal(); return; } // back to login
-  if (me && me.role === 'guard') { closeTerminal(); $('#logoutBtn').click(); return; }
-  if (await verifyAdminPassword()) { closeTerminal(); go('dashboard'); }
+  if (scanOnly()) { closeTerminal(); $('#logoutBtn').click(); return; }
+  if (!isSuper() || await verifyAdminPassword()) { closeTerminal(); go(landingPage()); }
 };
 $('#endDutyBtn').onclick = async () => {
   const ok = await confirmDialog({ title: 'End guard duty?',
@@ -1189,7 +1327,7 @@ $('#endDutyBtn').onclick = async () => {
     // Time Out confirmation; Superuser stays on the locked terminal.
     if (termPublic || !me) {
       setTimeout(() => { hideConfirm(); closeTerminal(); }, 1800);
-    } else if (me && me.role === 'guard') {
+    } else if (scanOnly()) {
       setTimeout(() => { hideConfirm(); closeTerminal(); $('#logoutBtn').click(); }, 1800);
     }
   } catch (e) { beep(false); toast(e.message); }
@@ -1220,7 +1358,7 @@ function closeTerminal() {
   $('#terminal').style.display = 'none';
   stopCamera(); hideConfirm();
   if (location.hash === '#scan') history.replaceState(null, '', location.pathname);
-  if (me && ['superuser', 'admin', 'secretary'].includes(me.role)) {
+  if (me && allowedPages().length) {
     $('#app').style.display = 'grid';
   } else if (!me) {
     $('#login').style.display = 'flex'; // public terminal exit -> login

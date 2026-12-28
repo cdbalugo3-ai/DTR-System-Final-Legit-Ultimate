@@ -28,7 +28,7 @@ function dashboardGroupModal(key) {
       : `<div class="empty">${meta.empty}</div>`}</div>
     <div class="row" style="margin-top:16px">
       <button class="ghost" onclick="hideModal()">Close</button>
-      <button class="btn" id="dashGroupAttendance">View in Attendance</button>
+      ${can('attendance.view') ? '<button class="btn" id="dashGroupAttendance">View in Attendance</button>' : ''}
     </div>`, true);
   const search = $('#dashGroupSearch');
   if (search) search.oninput = () => {
@@ -50,7 +50,8 @@ function dashboardGroupModal(key) {
       none.style.display = '';
     } else if (none) none.style.display = 'none';
   };
-  $('#dashGroupAttendance').onclick = () => {
+  const dashAttBtn = $('#dashGroupAttendance');
+  if (dashAttBtn) dashAttBtn.onclick = () => {
     hideModal();
     dashboardToAttendance(meta.status);
   };
@@ -71,21 +72,15 @@ function hrShortcutsHtml() {
   const btn = (label, onclick, title) =>
     `<button type="button" class="hr-shortcut" title="${title}" onclick="${onclick}">${label}</button>`;
   const items = [];
-  if (isSuper()) {
-    items.push(btn('Record Leave', 'openRecordLeaveShortcut()', 'Record official leave or LWP'));
-    items.push(btn('Leave Balances', "openSettingsSection('setLeave')", 'Leave credits per employee'));
-  } else {
-    items.push(btn('Leave Balances', "openSettingsSection('setLeave')", 'View leave balances'));
-  }
-  items.push(btn('Official DTR', 'dashboardOfficialDtr()', 'Generate the Official DTR summary'));
-  items.push(btn('Employees', "go('employees')", 'Employee records'));
-  if (isSuper()) items.push(btn('Bulk Create QR', 'bulkCreateQrModal(this)', 'Create QR for active employees who have none yet'));
-  items.push(btn('Attendance', "go('attendance')", 'Daily attendance logs'));
-  if (isSuper()) {
-    items.push(btn('Holidays & Suspensions', "openSettingsSection('setHolidays')", 'Holidays and class suspensions'));
-    items.push(btn('Accounts', "openSettingsSection('setAccounts')", 'User accounts and roles'));
-  }
-  return `<div class="hr-shortcuts" aria-label="HR shortcuts">${items.join('')}</div>`;
+  if (can('leave.manage')) items.push(btn('Record Leave', 'openRecordLeaveShortcut()', 'Record official leave or LWP'));
+  if (canAny('leave.view','leave.manage')) items.push(btn('Leave Balances', "openSettingsSection('setLeave')", 'Leave credits per employee'));
+  if (can('dtr.official')) items.push(btn('Official DTR', 'dashboardOfficialDtr()', 'Generate the Official DTR summary'));
+  if (can('employees.view')) items.push(btn('Employees', "go('employees')", 'Employee records'));
+  if (can('qr.bulk')) items.push(btn('Bulk Create QR', 'bulkCreateQrModal(this)', 'Create QR for active employees who have none yet'));
+  if (can('attendance.view')) items.push(btn('Attendance', "go('attendance')", 'Daily attendance logs'));
+  if (can('settings.holidays')) items.push(btn('Holidays & Suspensions', "openSettingsSection('setHolidays')", 'Holidays and class suspensions'));
+  if (can('accounts.manage')) items.push(btn('Accounts', "openSettingsSection('setAccounts')", 'User accounts and roles'));
+  return items.length ? `<div class="hr-shortcuts" aria-label="HR shortcuts">${items.join('')}</div>` : '';
 }
 function dashboardToAttendance(status, search) {
   attFilter = { date: todayStr(), search: search || '', status: status || '', department_id: '', type: '' };
@@ -122,7 +117,7 @@ async function renderDashboard(silent, force) {
   const dateLabel = new Date().toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   $('#main').innerHTML = `
   <div class="topbar"><div><div class="date">${dateLabel}</div><h2>Good day, ${esc(me.username)}</h2></div>
-    <button class="btn" onclick="go('dtr')">Generate DTR</button></div>
+    ${canAny('dtr.official','dtr.time','dtr.bulk','dtr.logbook','dtr.guard') ? '<button class="btn" onclick="go(\'dtr\')">Generate DTR</button>' : ''}</div>
   <div class="hero"><div><h3>Attendance today</h3></div>
     <div class="clockbox"><div class="clock" id="hclock">--:--</div>
     <div class="guard">● Guard on duty: ${d.guardOnDuty ? esc(d.guardOnDuty.name) + (d.guardOnDuty.shift ? ' · ' + esc(d.guardOnDuty.shift.name) + ' ' + esc(d.guardOnDuty.shift.label) : '') + ' (since ' + d.guardOnDuty.since + ')' : 'none yet'}</div></div></div>
@@ -233,11 +228,11 @@ async function renderEmployees(opts = {}) {
   const filtersActive = Boolean(empFilter.search || empFilter.department_id || empFilter.type || empFilter.status);
   const resultsHtml = `
   <div class="emp-tablecard"><div class="tablewrap emp-tablewrap"><table class="emp-table">
-    <colgroup><col class="c-check"><col class="c-emp"><col class="c-dept"><col class="c-type"><col class="c-sched schedule-col">${isSuper() ? '<col class="c-acct">' : ''}<col class="c-qr"><col class="c-status"><col class="c-act"></colgroup>
+    <colgroup><col class="c-check"><col class="c-emp"><col class="c-dept"><col class="c-type"><col class="c-sched schedule-col">${can('accounts.manage') ? '<col class="c-acct">' : ''}<col class="c-qr"><col class="c-status"><col class="c-act"></colgroup>
     <tr><th class="checkcol"><input type="checkbox" id="checkAll" style="width:auto"></th>
-    ${sortTh('name', 'Employee')}${sortTh('department', 'Department')}${sortTh('type', 'Type')}<th class="schedule-col">Schedule</th>${isSuper() ? '<th>Account</th>' : ''}<th>QR</th>${sortTh('status', 'Status')}<th class="actions-head"><span class="sr-only">Actions</span></th></tr>
+    ${sortTh('name', 'Employee')}${sortTh('department', 'Department')}${sortTh('type', 'Type')}<th class="schedule-col">Schedule</th>${can('accounts.manage') ? '<th>Account</th>' : ''}<th>QR</th>${sortTh('status', 'Status')}<th class="actions-head"><span class="sr-only">Actions</span></th></tr>
   ${emps.length ? emps.map(e => `<tr>
-    <td><input type="checkbox" class="empCheck" value="${e.id}" style="width:auto" ${e.active && isSuper() ? '' : 'disabled'} ${isSuper() ? '' : 'title="QR printing is Superuser only"'}></td>
+    <td><input type="checkbox" class="empCheck" value="${e.id}" style="width:auto" ${e.active && can('qr.view') ? '' : 'disabled'} ${can('qr.view') ? '' : 'title="No QR print access"'}></td>
     <td><div class="emp">${avatarHtml(e)}<div class="emp-id"><b class="emp-name" title="${esc(e.name)}">${esc(e.name)}</b><span class="emp-no">${esc(e.employee_no)}</span>${e.position ? `<span class="emp-pos" title="${esc(e.position)}">${esc(e.position)}</span>` : ''}</div></div></td>
     <td class="ellipsis" title="${esc(e.department || '')}">${esc(e.department || '—')}</td><td>${typeLabel(e.type)}</td>
     <td class="schedule-col">${esc(schedLabel(e))}${e.type === 'parttime'
@@ -245,12 +240,12 @@ async function renderEmployees(opts = {}) {
       : e.schedule_mode === 'guard'
         ? ` <span class="tag t-amb">Guard Shift</span><br><span class="small">${esc(guardShiftLabel(e))}</span>`
         : e.schedule_mode === 'flexible' ? ' <span class="tag t-amb">Flexible</span>' : ''}</td>
-    ${isSuper() ? `<td>${e.account_username ? `<span class="emp-acct">${esc(e.account_username)}</span><br><span class="small">${roleLabel(e.account_role)}</span>` : '<span class="small">No account</span>'}</td>` : ''}
+    ${can('accounts.manage') ? `<td>${e.account_username ? `<span class="emp-acct">${esc(e.account_username)}</span><br><span class="small">${esc(e.account_role_label && e.account_role==='custom' ? e.account_role_label : roleLabel(e.account_role))}</span>` : '<span class="small">No account</span>'}</td>` : ''}
     <td>${e.has_qr ? '<span class="tag t-grn">Issued</span>' : '<span class="tag t-gry">None</span>'}</td>
     <td>${e.active ? '<span class="tag t-grn">Active</span>' : '<span class="tag t-red">Inactive</span>'}</td>
     <td class="actions-cell"><button type="button" class="kebab" aria-haspopup="menu" aria-expanded="false"
       aria-label="Actions for ${esc(e.name)}" title="Actions" onclick="empActionsMenu(this, ${e.id})">⋮</button></td></tr>`).join('')
-    : `<tr><td colspan="${isSuper() ? 9 : 8}" class="empty">No employees found. Add one or import a CSV.</td></tr>`}
+    : `<tr><td colspan="${can('accounts.manage') ? 9 : 8}" class="empty">No employees found. Add one or import a CSV.</td></tr>`}
   </table></div>
   ${empPagerHtml(out.page, out.total, out.per_page)}</div>`;
   // Handlers inside the results area (rebound after every swap).
@@ -303,7 +298,7 @@ async function renderEmployees(opts = {}) {
   }
   $('#main').innerHTML = `
   <div class="topbar"><div><div class="date" id="empCount">${out.total} ${out.total === 1 ? 'employee' : 'employees'}</div><h2>Employees</h2></div>
-    <button class="btn" onclick="employeeModal()">+ Add Employee</button></div>
+    ${can('employees.create') ? '<button class="btn" onclick="employeeModal()">+ Add Employee</button>' : ''}</div>
   <div class="toolbar emp-toolbar">
     <span class="search-wrap"><input id="empSearch" placeholder="Search name or employee no." value="${esc(empFilter.search)}"></span>
     <select id="empDept" class="filter-select"><option value="">All Departments</option>
@@ -315,12 +310,11 @@ async function renderEmployees(opts = {}) {
       <option value="inactive" ${empFilter.status === 'inactive' ? 'selected' : ''}>Inactive</option></select>
     <button class="ghost" id="empClearFilters" ${filtersActive ? '' : 'style="display:none"'}>Clear</button>
     <span class="grow"></span>
-    <button class="ghost" onclick="parttimeScheduleCsvModal()" title="Declare part-time class schedules from a CSV (employee_no,day,start,end)">Upload Part-time Schedules (CSV)</button>
-    ${isSuper() ? `<span class="print-actions">
-      <button class="ghost" id="bulkQrBtn" title="Create QR for active employees who have none yet — existing QRs are never changed" onclick="bulkCreateQrModal(this)">Bulk Create QR</button>
-      <button class="ghost" id="printQrBtn" disabled title="Select employees first" onclick="printQrSelected(this)">Print QR Cards</button>
-      <button class="ghost" onclick="printQrAllActive(this)">Print All Active</button>
-    </span>` : '<span class="small" title="Admin access: view records, create and delete employees">Admin: view · create · delete</span>'}
+    ${canAny('employees.schedule','employees.edit') ? '<button class="ghost" onclick="parttimeScheduleCsvModal()" title="Declare part-time class schedules from a CSV (employee_no,day,start,end)">Upload Part-time Schedules (CSV)</button>' : ''}
+    <span class="print-actions">
+      ${can('qr.bulk') ? '<button class="ghost" id="bulkQrBtn" title="Create QR for active employees who have none yet — existing QRs are never changed" onclick="bulkCreateQrModal(this)">Bulk Create QR</button>' : ''}
+      ${can('qr.view') ? '<button class="ghost" id="printQrBtn" disabled title="Select employees first" onclick="printQrSelected(this)">Print QR Cards</button><button class="ghost" onclick="printQrAllActive(this)">Print All Active</button>' : ''}
+    </span>
   </div>
   <div id="empResults">${resultsHtml}</div>`;
   const refilter = () => {
@@ -390,16 +384,16 @@ function empActionsMenu(btn, id) {
   // edit/deactivate/QR are Superuser actions.
   menu.innerHTML = `
     ${item('profile', 'View Employee Profile', '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>')}
-    ${isSuper() ? item('edit', 'Edit Employee', '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>') : ''}
-    ${isSuper() && emp.has_qr ? item('viewqr', 'View / Print QR Code', '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/>') : ''}
-    ${isSuper() && emp.active ? item('qr', emp.has_qr ? 'Regenerate QR Code' : 'Generate QR Code', '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>') : ''}
-    ${emp.type === 'parttime' ? item('declare', 'Declare Class Schedule', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h5"/>') : ''}
-    ${item('history', 'View Attendance History', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')}
+    ${can('employees.edit') ? item('edit', 'Edit Employee', '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>') : ''}
+    ${can('qr.view') && emp.has_qr ? item('viewqr', 'View / Print QR Code', '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/>') : ''}
+    ${can('qr.generate') && emp.active ? item('qr', emp.has_qr ? 'Regenerate QR Code' : 'Generate QR Code', '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>') : ''}
+    ${emp.type === 'parttime' && canAny('employees.schedule','employees.edit') ? item('declare', 'Declare Class Schedule', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h5"/>') : ''}
+    ${can('attendance.view') ? item('history', 'View Attendance History', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>') : ''}
     <div class="emp-menu-sep"></div>
-    ${isSuper() ? item('toggle', emp.active ? 'Deactivate Employee' : 'Reactivate Employee',
+    ${can('employees.edit') ? item('toggle', emp.active ? 'Deactivate Employee' : 'Reactivate Employee',
       emp.active ? '<circle cx="12" cy="12" r="9"/><path d="m5.5 5.5 13 13"/>' : '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/>',
       emp.active ? 'danger' : 'ok') : ''}
-    ${item('delete', 'Delete Employee', '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>', 'danger')}`;
+    ${can('employees.delete') ? item('delete', 'Delete Employee', '<path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>', 'danger') : ''}`;
   document.body.appendChild(menu);
   empMenuEl = menu; empMenuBtn = btn;
   btn.setAttribute('aria-expanded', 'true');
@@ -497,15 +491,15 @@ function employeeProfileModal(id) {
               dayBlocks.map(b => `${blockTimeLabel(b.start_time)}–${blockTimeLabel(b.end_time)}`).join(', ') : '';
           }).filter(Boolean).join('<br>') + `<br><b>${esc(classBlocksSummary(e))}</b>`
         : 'No declared class schedule') : ''}
-      ${isSuper() ? detail('Account', e.account_username ? esc(e.account_username) : 'No account') : ''}
+      ${can('accounts.manage') ? detail('Account', e.account_username ? esc(e.account_username) : 'No account') : ''}
       ${detail('QR Code', e.has_qr ? (e.qr_viewable ? 'Issued · viewable' : 'Issued') : 'None')}
       ${created ? detail('Added', created) : ''}
     </div>
     <div class="row" style="margin-top:18px">
       <button class="ghost" onclick="hideModal()">Close</button>
       ${e.type === 'parttime' ? '<button class="ghost" id="profileDeclare">Declare Class Schedule</button>' : ''}
-      ${isSuper() && e.has_qr ? '<button class="ghost" id="profileQr">View / Print QR</button>' : ''}
-      ${isSuper() ? '<button class="btn" id="profileEdit">Edit Employee</button>' : ''}
+      ${can('qr.view') && e.has_qr ? '<button class="ghost" id="profileQr">View / Print QR</button>' : ''}
+      ${can('employees.edit') ? '<button class="btn" id="profileEdit">Edit Employee</button>' : ''}
     </div>`);
   const profileEditBtn = $('#profileEdit');
   if (profileEditBtn) profileEditBtn.onclick = () => employeeModalById(id);
@@ -625,8 +619,8 @@ async function employeeModal(e, startTab) {
     positions.map(x => `<option value="${esc(x.name)}" ${selected === x.name ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   showModal(`
     <h3>${isEdit ? 'Edit' : 'Add'} Employee</h3>
-    <p class="sub">${isEdit ? 'Update the employee details below.' : isSuper() ? 'Add one employee, or bulk add many from a CSV file.' : 'Add one employee.'}</p>
-    ${isEdit || !isSuper() ? '' : `<div class="emp-tabs" role="tablist" aria-label="Add employee method">
+    <p class="sub">${isEdit ? 'Update the employee details below.' : can('employees.import') ? 'Add one employee, or bulk add many from a CSV file.' : 'Add one employee.'}</p>
+    ${isEdit || !can('employees.import') ? '' : `<div class="emp-tabs" role="tablist" aria-label="Add employee method">
       <button type="button" class="emp-tab" id="tabIndividual" role="tab" aria-selected="true" aria-controls="panelIndividual"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>Individual</button>
       <button type="button" class="emp-tab" id="tabBulk" role="tab" aria-selected="false" aria-controls="panelBulk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>Bulk Add (CSV)</button>
     </div>`}
@@ -644,7 +638,7 @@ async function employeeModal(e, startTab) {
     <div class="field"><label>Position</label>
       <div class="position-row">
         <select id="fPosition">${positionOptions(e.position || '')}</select>
-        ${isSuper() ? '<button type="button" class="ghost" id="posAddToggle">+ Add position</button>' : ''}
+        ${canAny('settings.positions','employees.create','employees.edit') ? '<button type="button" class="ghost" id="posAddToggle">+ Add position</button>' : ''}
       </div>
       <p class="small" id="posEmpty" style="margin-top:6px;${positions.length ? 'display:none' : ''}">No positions yet — add one using the button.</p>
       <div class="position-add" id="posAddRow" style="display:none">
@@ -666,15 +660,15 @@ async function employeeModal(e, startTab) {
       <div id="fClassEditor"></div>
       <button type="button" class="ghost mini" id="fClassCopyMon" style="margin-top:8px">Copy Monday to Tue–Sat</button>
     </div>
-    ${isSuper() ? `<div class="field"><label>Account</label>
+    ${can('accounts.manage') ? `<div class="field"><label>Account</label>
       <p class="small" style="margin:0">${isEdit && e.account_username
-        ? `Username <b>${esc(e.account_username)}</b> · ${roleLabel(e.account_role)}`
+        ? `Username <b>${esc(e.account_username)}</b> · ${esc(e.account_role_label && e.account_role==='custom' ? e.account_role_label : roleLabel(e.account_role))}`
         : 'No account. Accounts are created manually in Settings → Accounts (Create Account + link to this employee).'}</p>
     </div>` : ''}
     <div class="row" style="margin-top:8px"><button class="ghost" onclick="hideModal()">Cancel</button>
     <button class="btn" id="empSave">${isEdit ? 'Save Changes' : 'Save Employee'}</button></div>
     </div>
-    ${isEdit || !isSuper() ? '' : `<div id="panelBulk" style="display:none">
+    ${isEdit || !can('employees.import') ? '' : `<div id="panelBulk" style="display:none">
       <div class="err" id="impErr"></div>
       <div class="csv-drop" id="csvDrop">
         <svg class="csv-drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-5m0 0-2 2m2-2 2 2"/></svg>
@@ -694,7 +688,7 @@ async function employeeModal(e, startTab) {
     </div>`}`, true);
 
   // ---- tabs (Add only, Superuser bulk import) ----
-  if (!isEdit && isSuper()) {
+  if (!isEdit && can('employees.import')) {
     const showTab = tab => {
       $('#panelIndividual').style.display = tab === 'bulk' ? 'none' : 'block';
       $('#panelBulk').style.display = tab === 'bulk' ? 'block' : 'none';

@@ -15,6 +15,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { getPool, isMemory } = require('./db');
 const T = require('./time');
+const { PERMISSION_GROUPS, ALL_PERMISSIONS, BUILTIN_ROLES, cleanPermissions, parsePermissions } = require('./permissions');
 
 try { require('pg').types.setTypeParser(1082, v => v); } catch (e) { /* DATE as string */ }
 
@@ -27,7 +28,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix49';
+const BUILD_ID = '2026-12-21-fix50';
 
 const router = express.Router();
 
@@ -207,10 +208,11 @@ const EMP_SELECT = `SELECT e.*, d.name AS department,
     s.shift_start AS sched_shift_start, s.shift_end AS sched_shift_end,
     s.grace_minutes AS sched_grace_minutes,
     u.id AS account_id, u.username AS account_username, u.role AS account_role,
-    u.active AS account_active
+    COALESCE(r.name, u.role) AS account_role_label, u.active AS account_active
   FROM employees e LEFT JOIN departments d ON d.id=e.department_id
   LEFT JOIN schedules s ON s.id=e.schedule_id
-  LEFT JOIN users u ON u.employee_id=e.id`;
+  LEFT JOIN users u ON u.employee_id=e.id
+  LEFT JOIN roles r ON r.id=u.custom_role_id`;
 // Same joins, no photo column: dashboard/attendance/DTR/leave payloads
 // never show photos, so don't pull multi-hundred-KB data URLs from
 // Neon just to strip them in JS (fix #40).
@@ -220,10 +222,11 @@ const EMP_SELECT_LITE = `SELECT ${EMP_COLS}, d.name AS department,
     s.shift_start AS sched_shift_start, s.shift_end AS sched_shift_end,
     s.grace_minutes AS sched_grace_minutes,
     u.id AS account_id, u.username AS account_username, u.role AS account_role,
-    u.active AS account_active
+    COALESCE(r.name, u.role) AS account_role_label, u.active AS account_active
   FROM employees e LEFT JOIN departments d ON d.id=e.department_id
   LEFT JOIN schedules s ON s.id=e.schedule_id
-  LEFT JOIN users u ON u.employee_id=e.id`;
+  LEFT JOIN users u ON u.employee_id=e.id
+  LEFT JOIN roles r ON r.id=u.custom_role_id`;
 async function getHolidays(from, to) {
   // Annual holidays always load (they recur); one-time entries only
   // when they overlap the viewed period (fix #43 — was full history).
@@ -267,6 +270,80 @@ const wrap = fn => (req, res) => fn(req, res).catch(e => {
   if (!res.headersSent) err(res, 500, 'Server error. Please try again.');
 });
 
+
+// ---------- permissions (fix #50) ----------
+// Effective access = per-user override if set, else the assigned
+// built-in/custom role. Superuser is always full and locked, even if
+// an override row somehow exists. Permissions are read fresh from DB
+// on every authenticated request, so role edits apply immediately;
+// account/role changes also bump token_version where sessions must die.
+async function roleRowFor(user) {
+  if (!user) return null;
+  if (user.role === 'custom' && user.custom_role_id) {
+    const r = await q(`SELECT * FROM roles WHERE id=$1`, [user.custom_role_id]);
+    return r.rows[0] || null;
+  }
+  if (BUILTIN_ROLES[user.role]) {
+    const r = await q(`SELECT * FROM roles WHERE builtin_key=$1`, [user.role]);
+    return r.rows[0] || { name: BUILTIN_ROLES[user.role].name, builtin_key: user.role,
+      permissions: JSON.stringify(BUILTIN_ROLES[user.role].permissions) };
+  }
+  return null;
+}
+async function effectivePermissions(user) {
+  if (!user) return [];
+  if (user.role === 'superuser') return [...ALL_PERMISSIONS];
+  const override = parsePermissions(user.permissions_override, null);
+  if (override) return override;
+  const role = await roleRowFor(user);
+  if (role) return parsePermissions(role.permissions, []);
+  return [...(BUILTIN_ROLES[user.role]?.permissions || [])];
+}
+async function roleLabelFor(user) {
+  if (!user) return '';
+  if (user.role === 'custom') {
+    const role = await roleRowFor(user);
+    return role ? role.name : 'Custom role';
+  }
+  return BUILTIN_ROLES[user.role]?.name || user.role;
+}
+async function previewInfo(preview) {
+  if (!preview || typeof preview !== 'string') return null;
+  if (['admin','secretary','guard','user'].includes(preview)) {
+    const role = await roleRowFor({ role: preview });
+    return { key: preview, role: preview, label: BUILTIN_ROLES[preview].name,
+      permissions: parsePermissions(role?.permissions, BUILTIN_ROLES[preview].permissions) };
+  }
+  const m = /^custom:(\d+)$/.exec(preview);
+  if (m) {
+    const r = await q(`SELECT * FROM roles WHERE id=$1 AND builtin_key IS NULL`, [m[1]]);
+    if (r.rows.length) return { key: preview, role: 'custom', label: r.rows[0].name,
+      custom_role_id: r.rows[0].id, permissions: parsePermissions(r.rows[0].permissions, []) };
+  }
+  return null;
+}
+function hasPerm(req, perm) {
+  return Boolean(req.user && (req.user.role === 'superuser' ||
+    (req.user.permissions || []).includes(perm)));
+}
+function requirePerm(...perms) {
+  return (req, res, next) => {
+    if (perms.some(p => hasPerm(req, p))) return next();
+    return err(res, 403, 'You do not have access to this.');
+  };
+}
+function landingFor(permissions, role) {
+  const has = p => permissions.includes(p);
+  if (has('dashboard.view')) return 'dashboard';
+  if (has('attendance.view')) return 'attendance';
+  if (has('employees.view')) return 'employees';
+  if (permissions.some(p => p.startsWith('dtr.'))) return 'dtr';
+  if (has('leave.view') || has('leave.manage') || permissions.some(p => p.startsWith('settings.')) || has('accounts.manage')) return 'settings';
+  if (has('activity.view')) return 'activity';
+  if (has('scan.terminal')) return 'terminal';
+  return role === 'guard' ? 'terminal' : 'dashboard';
+}
+
 // ---------- auth ----------
 async function auth(req, res, next) {
   const h = req.headers.authorization || '';
@@ -279,7 +356,7 @@ async function auth(req, res, next) {
   // password resets (token_version bump) invalidate issued tokens at
   // once instead of letting them live out their 12h expiry.
   try {
-    const r = await q(`SELECT u.id, u.username, u.role, u.employee_id, u.active, u.token_version,
+    const r = await q(`SELECT u.id, u.username, u.role, u.custom_role_id, u.permissions_override, u.employee_id, u.active, u.token_version,
       e.active AS employee_active, e.name AS employee_name FROM users u
       LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [payload.id]);
     const u = r.rows[0];
@@ -293,11 +370,15 @@ async function auth(req, res, next) {
     // role; the effective role is the preview, real_role stays
     // superuser, and mutations are blocked (read-only) except
     // switching/exiting the preview itself.
-    const preview = payload.preview && u.role === 'superuser' &&
-      ['admin', 'secretary', 'guard', 'user'].includes(payload.preview) ? payload.preview : null;
+    const preview = payload.preview && u.role === 'superuser'
+      ? await previewInfo(payload.preview) : null;
     req.user = { id: u.id, username: u.username,
-      role: preview || u.role, real_role: u.role,
-      preview: Boolean(preview), employee_id: u.employee_id };
+      role: preview ? preview.role : u.role, real_role: u.role,
+      role_label: preview ? preview.label : await roleLabelFor(u),
+      custom_role_id: preview ? (preview.custom_role_id || null) : (u.custom_role_id || null),
+      permissions: preview ? preview.permissions : await effectivePermissions(u),
+      preview: Boolean(preview), preview_key: preview ? preview.key : null,
+      employee_id: u.employee_id };
     if (preview && req.method !== 'GET' &&
         !req.path.startsWith('/api/auth/view-as')) {
       return err(res, 403, 'View-as preview is read-only. Exit the preview to make changes.');
@@ -315,26 +396,16 @@ function superOnly(req, res, next) {
   next();
 }
 function recordsOnly(req, res, next) {
-  if (!['superuser', 'admin'].includes(req.user.role)) {
-    return err(res, 403, 'Superuser or Admin access only.');
+  if (!hasPerm(req, 'employees.view') && !hasPerm(req, 'dashboard.view')) {
+    return err(res, 403, 'You do not have access to this.');
   }
   next();
 }
 // Back-compat name: former adminOnly endpoints are Superuser-only now
 // unless explicitly widened to recordsOnly per the role matrix.
 const adminOnly = superOnly;
-function attendanceRead(req, res, next) {
-  if (!['superuser', 'admin', 'secretary'].includes(req.user.role)) {
-    return err(res, 403, 'Attendance view access only.');
-  }
-  next();
-}
-function terminalOnly(req, res, next) {
-  if (!['superuser', 'guard'].includes(req.user.role)) {
-    return err(res, 403, 'Scan terminal access only.');
-  }
-  next();
-}
+const attendanceRead = requirePerm('attendance.view');
+const terminalOnly = requirePerm('scan.terminal');
 // Fix #47 public Scan Terminal: no account login needed at the gate.
 // A guard QR check-in issues a terminal token bound to that guard duty
 // session (X-Terminal-Token); employee scans/logbook need that token
@@ -364,7 +435,7 @@ async function terminalAuth(req, res, next) {
   try { payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }); }
   catch (e) { return err(res, 401, 'Session expired. Please log in again.'); }
   try {
-    const r = await q(`SELECT u.id, u.username, u.role, u.employee_id, u.active, u.token_version,
+    const r = await q(`SELECT u.id, u.username, u.role, u.custom_role_id, u.permissions_override, u.employee_id, u.active, u.token_version,
       e.active AS employee_active FROM users u
       LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [payload.id]);
     const u = r.rows[0];
@@ -372,11 +443,15 @@ async function terminalAuth(req, res, next) {
       || (!['superuser', 'admin', 'secretary'].includes(u.role) && u.employee_id && u.employee_active === false)) {
       return err(res, 401, 'Session expired. Please log in again.');
     }
-    const preview = payload.preview && u.role === 'superuser' &&
-      ['admin', 'secretary', 'guard', 'user'].includes(payload.preview) ? payload.preview : null;
-    req.user = { id: u.id, username: u.username, role: preview || u.role,
-      real_role: u.role, preview: Boolean(preview), employee_id: u.employee_id };
-    if (!['superuser', 'guard'].includes(req.user.role)) {
+    const preview = payload.preview && u.role === 'superuser'
+      ? await previewInfo(payload.preview) : null;
+    req.user = { id: u.id, username: u.username, role: preview ? preview.role : u.role,
+      real_role: u.role, role_label: preview ? preview.label : await roleLabelFor(u),
+      custom_role_id: preview ? (preview.custom_role_id || null) : (u.custom_role_id || null),
+      permissions: preview ? preview.permissions : await effectivePermissions(u),
+      preview: Boolean(preview), preview_key: preview ? preview.key : null,
+      employee_id: u.employee_id };
+    if (!hasPerm(req, 'scan.terminal')) {
       return err(res, 403, 'Scan terminal access only.');
     }
     if (preview && req.method !== 'GET') {
@@ -391,10 +466,15 @@ function signToken(user, preview) {
       ...(preview ? { preview } : {}) },
     JWT_SECRET, { expiresIn: '12h' });
 }
-function publicUser(u, preview) {
-  return { id: u.id, username: u.username, role: preview || u.role,
-    real_role: u.role, preview: Boolean(preview), employee_id: u.employee_id,
-    employee_name: u.employee_name || null };
+async function publicUser(u, preview) {
+  const pv = preview ? (typeof preview === 'object' ? preview : await previewInfo(preview)) : null;
+  const permissions = pv ? pv.permissions : await effectivePermissions(u);
+  return { id: u.id, username: u.username, role: pv ? pv.role : u.role,
+    real_role: u.role, role_label: pv ? pv.label : await roleLabelFor(u),
+    custom_role_id: pv ? (pv.custom_role_id || null) : (u.custom_role_id || null),
+    permissions, landing: landingFor(permissions, pv ? pv.role : u.role),
+    preview: Boolean(pv), preview_key: pv ? pv.key : null,
+    employee_id: u.employee_id, employee_name: u.employee_name || null };
 }
 
 const loginFails = new Map(); // key -> {count, until}
@@ -478,15 +558,15 @@ router.get('/api/auth/status', wrap(async (req, res) => {
   if (token) {
     try {
       const payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-      const u = await q(`SELECT u.id, u.username, u.role, u.employee_id, u.active, u.token_version,
+      const u = await q(`SELECT u.id, u.username, u.role, u.custom_role_id, u.permissions_override, u.employee_id, u.active, u.token_version,
         e.active AS employee_active, e.name AS employee_name FROM users u
         LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [payload.id]);
       if (u.rows.length && u.rows[0].active && Number(u.rows[0].token_version || 0) === Number(payload.tv || 0)
         && !(!['superuser', 'admin', 'secretary'].includes(u.rows[0].role) && u.rows[0].employee_id && u.rows[0].employee_active === false)) {
         const row = u.rows[0];
-        const preview = payload.preview && row.role === 'superuser' &&
-          ['admin', 'secretary', 'guard', 'user'].includes(payload.preview) ? payload.preview : null;
-        user = publicUser(row, preview);
+        const preview = payload.preview && row.role === 'superuser'
+          ? await previewInfo(payload.preview) : null;
+        user = await publicUser(row, preview);
       }
     } catch (e) { user = null; /* expired/invalid token — not an error here */ }
   }
@@ -505,7 +585,7 @@ router.post('/api/auth/setup', wrap(async (req, res) => {
     RETURNING *`, [username, hash]);
   if (!ins.rows.length) return err(res, 403, 'Superuser account already exists. Please log in.');
   await audit(username, 'setup', 'Created the first Superuser account');
-  res.json({ token: signToken(ins.rows[0]), user: publicUser(ins.rows[0]) });
+  res.json({ token: signToken(ins.rows[0]), user: await publicUser(ins.rows[0]) });
 }));
 
 router.post('/api/auth/login', wrap(async (req, res) => {
@@ -519,7 +599,8 @@ router.post('/api/auth/login', wrap(async (req, res) => {
   if (!r.rows.length) { loginFailed(key); return err(res, 401, 'No account was found for that username.'); }
   const user = r.rows[0];
   if (!user.active) { loginFailed(key); return err(res, 403, 'This account is deactivated. Contact the administrator.'); }
-  if (user.role === 'user') {
+  const permissions = await effectivePermissions(user);
+  if (!permissions.length) {
     return err(res, 403, 'This account has no system access yet. It is for QR purposes only.');
   }
   if (!user.password_hash) {
@@ -534,7 +615,7 @@ router.post('/api/auth/login', wrap(async (req, res) => {
   const ok = await bcrypt.compare(password, user.password_hash);
   if (!ok) { loginFailed(key); return err(res, 401, 'Wrong password.'); }
   loginFails.delete(key);
-  res.json({ token: signToken(user), user: publicUser(user) });
+  res.json({ token: signToken(user), user: await publicUser(user) });
 }));
 
 // Fix #48 QR log in: the employee QR card is also a login credential
@@ -557,7 +638,7 @@ router.post('/api/auth/qr-login', wrap(async (req, res) => {
   const [, empNo, qrToken] = m;
   const r = await q(`SELECT e.id AS employee_id, e.employee_no, e.name AS employee_name,
       e.active AS employee_active, e.type AS employee_type,
-      qc.token_hash, u.id, u.username, u.role, u.active, u.token_version
+      qc.token_hash, u.id, u.username, u.role, u.custom_role_id, u.permissions_override, u.active, u.token_version
     FROM employees e
     LEFT JOIN qr_credentials qc ON qc.employee_id=e.id
     LEFT JOIN users u ON u.employee_id=e.id
@@ -572,19 +653,19 @@ router.post('/api/auth/qr-login', wrap(async (req, res) => {
   // Valid card from here. No linked account / inactive employee /
   // deactivated account: still generic, no account-state clue.
   if (!row.id || !row.active || !row.employee_active) return generic();
-  if (row.role === 'user') {
+  const permissions = await effectivePermissions(row);
+  if (!permissions.length) {
     return err(res, 403, 'Your QR is recognized, but this account has no dashboard access yet. It is for attendance QR purposes only.');
   }
-  if (!['superuser', 'admin', 'secretary', 'guard'].includes(row.role)) return generic();
   loginFails.delete(key);
   await audit(row.username, 'qr_login',
     `Logged in with QR card (${row.employee_no}, ${row.role})`);
   const user = { id: row.id, username: row.username, role: row.role,
+    custom_role_id: row.custom_role_id, permissions_override: row.permissions_override,
     employee_id: row.employee_id, employee_name: row.employee_name,
     token_version: row.token_version };
-  res.json({ token: signToken(user), user: publicUser(user),
-    landing: row.role === 'guard' ? 'terminal'
-      : row.role === 'secretary' ? 'attendance' : 'dashboard' });
+  const pub = await publicUser(user);
+  res.json({ token: signToken(user), user: pub, landing: pub.landing });
 }));
 
 router.get('/api/me', auth, (req, res) => res.json({ user: req.user }));
@@ -610,19 +691,20 @@ router.post('/api/auth/verify-password', auth, adminOnly, wrap(async (req, res) 
 router.post('/api/auth/view-as', auth, wrap(async (req, res) => {
   if (req.user.real_role !== 'superuser') return err(res, 403, 'Superuser access only.');
   const role = req.body && req.body.role;
-  if (!['admin', 'secretary', 'guard', 'user'].includes(role)) {
-    return err(res, 400, 'Preview role must be admin, secretary, guard, or user.');
+  const preview = await previewInfo(role);
+  if (!preview) {
+    return err(res, 400, 'Preview role must be a built-in or custom role.');
   }
   const r = await q(`SELECT u.*, e.name AS employee_name FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [req.user.id]);
   if (!r.rows.length) return err(res, 404, 'Account not found.');
-  await audit(req.user.username, 'view_as', `Previewing as ${role}`);
-  res.json({ token: signToken(r.rows[0], role), user: publicUser(r.rows[0], role) });
+  await audit(req.user.username, 'view_as', `Previewing as ${preview.label}`);
+  res.json({ token: signToken(r.rows[0], role), user: await publicUser(r.rows[0], preview) });
 }));
 router.post('/api/auth/view-as/exit', auth, wrap(async (req, res) => {
   if (req.user.real_role !== 'superuser') return err(res, 403, 'Superuser access only.');
   const r = await q(`SELECT u.*, e.name AS employee_name FROM users u LEFT JOIN employees e ON e.id=u.employee_id WHERE u.id=$1`, [req.user.id]);
   if (!r.rows.length) return err(res, 404, 'Account not found.');
-  res.json({ token: signToken(r.rows[0]), user: publicUser(r.rows[0]) });
+  res.json({ token: signToken(r.rows[0]), user: await publicUser(r.rows[0]) });
 }));
 
 // Test-only clock (never enabled outside NODE_ENV=test)
@@ -634,7 +716,7 @@ if (process.env.NODE_ENV === 'test') {
 }
 
 module.exports = {
-  router, q, err, wrap, auth, adminOnly, superOnly, recordsOnly, attendanceRead, audit,
+  router, q, err, wrap, auth, adminOnly, superOnly, recordsOnly, attendanceRead, audit, requirePerm, hasPerm, effectivePermissions, roleLabelFor, PERMISSION_GROUPS, ALL_PERMISSIONS, BUILTIN_ROLES, cleanPermissions, parsePermissions, landingFor,
   getEmployee, logsFor, logsForMany, getClassBlocksMap, attachClassBlocks,
   validateClassBlocks, saveClassBlocks, parseClassScheduleCsv, WEEKDAY_NAMES,
   getSchedules, defaultSchedule, flexibleSchedule,

@@ -7,7 +7,7 @@
 // Batch 1 and Batch 3 stay untouched.
 // ============================================================
 const express = require('express');
-const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, audit, getEmployee, logsFor, logsForMany,
+const { q, err, wrap, auth, adminOnly, recordsOnly, attendanceRead, audit, requirePerm, hasPerm, getEmployee, logsFor, logsForMany,
   normLog, ctx, allEmployees, T } = require('./batch-0-core');
 const { SLOT_LABEL, computeDay, computeRange, isHoliday, isFlexible } = require('./compute');
 
@@ -44,7 +44,7 @@ async function attendanceData(query) {
     const logs = logsByEmp[emp.id] || [];
     const day = computeDay(emp, date, logs, c);
     const dayLogs = logs.filter(l => l.log_date === date);
-    const { account_id, account_username, account_role, account_active, ...pubEmp } = emp;
+    const { account_id, account_username, account_role, account_role_label, account_active, ...pubEmp } = emp;
     rows.push({ employee: pubEmp, day, logs: dayLogs.map(l => ({
       id: l.id, slot: l.slot, kind: l.kind, source: l.source,
       guard_name: l.guard_name || null,
@@ -129,7 +129,7 @@ router.get('/api/attendance', auth, attendanceRead, wrap(async (req, res) => {
 // Daily attendance export (fix #11): all filtered rows, not paginated.
 // CSV by default; ?format=json returns rows+summary+day_info for the
 // print sheet. Same attendanceData() path as the list page.
-router.get('/api/attendance/export', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/attendance/export', auth, requirePerm('attendance.export'), wrap(async (req, res) => {
   const { date, day_info, rows, summary } = await attendanceData(req.query);
   if (rows.length > 2000) {
     return err(res, 400, `Too many rows to export (${rows.length}). Narrow the filters — export is capped at 2000 employees.`);
@@ -203,7 +203,7 @@ async function validateLogPlacement(emp, slot, kind, instant, excludeId) {
   }
   return null;
 }
-router.post('/api/attendance/logs', auth, adminOnly, wrap(async (req, res) => {
+router.post('/api/attendance/logs', auth, requirePerm('attendance.edit'), wrap(async (req, res) => {
   const { employee_id, at, slot, kind } = req.body || {};
   const reason = cleanReason(req.body && req.body.reason);
   if (!reason) return err(res, 400, 'A reason is required to add a log.');
@@ -226,7 +226,7 @@ router.post('/api/attendance/logs', auth, adminOnly, wrap(async (req, res) => {
   await audit(req.user.username, 'log_add', `${emp.employee_no} ${useSlot ? SLOT_LABEL[useSlot] : useKind} ${dateStr} ${T.fmtTimePH(instant)} — ${reason}`);
   res.json(normLog(r.rows[0]));
 }));
-router.put('/api/attendance/logs/:id', auth, adminOnly, wrap(async (req, res) => {
+router.put('/api/attendance/logs/:id', auth, requirePerm('attendance.edit'), wrap(async (req, res) => {
   const reason = cleanReason(req.body && req.body.reason);
   if (!reason) return err(res, 400, 'A reason is required to edit a log.');
   const instant = parseLogInstant(req.body && req.body.at);
@@ -244,7 +244,7 @@ router.put('/api/attendance/logs/:id', auth, adminOnly, wrap(async (req, res) =>
   await audit(req.user.username, 'log_edit', `${row.employee_no} log #${req.params.id} -> ${T.phDateStr(instant)} ${T.fmtTimePH(instant)} — ${reason}`);
   res.json({ ok: true });
 }));
-router.delete('/api/attendance/logs/:id', auth, adminOnly, wrap(async (req, res) => {
+router.delete('/api/attendance/logs/:id', auth, requirePerm('attendance.edit'), wrap(async (req, res) => {
   const reason = cleanReason((req.body && req.body.reason) || req.query.reason);
   if (!reason) return err(res, 400, 'A reason is required to delete a log.');
   const cur = await q(`SELECT al.*, e.employee_no, e.type FROM attendance_logs al JOIN employees e ON e.id=al.employee_id WHERE al.id=$1`, [req.params.id]);
@@ -440,11 +440,12 @@ const validPeriod = p => p === undefined || p === '' || p === 'month' || p === '
 // Admin (limited) may view/print an INDIVIDUAL DTR only — Bulk, All,
 // and Quincena are Superuser territory (fix #22 role matrix).
 function adminDtrBlock(req, sel) {
-  // Fix #30: Admin may generate Official DTR, Logbook DTR, and
-  // Individual Time DTR; Bulk time sheets + legacy summary Superuser.
-  return req.user.role === 'admin' && !sel.employeeId && !sel.official && !sel.logbook && !sel.hours && !sel.guard
-    ? 'Admin access is limited to Official DTR, Logbook DTR, Guard DTR, Total Hours, and Individual Time DTR. Bulk Time DTR is Superuser only.'
-    : null;
+  const need = sel.official ? 'dtr.official'
+    : sel.logbook || sel.hours ? 'dtr.logbook'
+    : sel.guard ? 'dtr.guard'
+    : sel.employeeId ? 'dtr.time' : 'dtr.bulk';
+  return hasPerm(req, need) ? null
+    : 'You do not have access to this DTR type. Ask the Superuser to update your role access.';
 }
 // Official DTR (fix #29, totals fix #36): EMPLOYEE ID | NAME |
 // DEPARTMENT | each date | TOTAL DAYS PRESENT | OFFICIAL LEAVE | LWP.
@@ -517,7 +518,7 @@ function guardRows(sheets) {
     return { ...r, shift, days_present: hr[i].days_present,
       total_hours: hr[i].total_hours, total_hours_hm: hr[i].total_hours_hm }; });
 }
-router.get('/api/dtr', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/dtr', auth, requirePerm('dtr.official','dtr.time','dtr.bulk','dtr.logbook','dtr.guard'), wrap(async (req, res) => {
   const sel = parseDtrQuery(req.query);
   if (sel.error) return err(res, 400, sel.error);
   const blocked = adminDtrBlock(req, sel);
@@ -557,7 +558,7 @@ router.get('/api/dtr', auth, recordsOnly, wrap(async (req, res) => {
       : periodLabel(sel.month, sel.period),
     count: out.sheets.length, sheets: out.sheets });
 }));
-router.get('/api/dtr.csv', auth, recordsOnly, wrap(async (req, res) => {
+router.get('/api/dtr.csv', auth, requirePerm('dtr.official','dtr.time','dtr.bulk','dtr.logbook','dtr.guard'), wrap(async (req, res) => {
   const sel = parseDtrQuery(req.query);
   if (sel.error) return err(res, 400, sel.error);
   const blocked = adminDtrBlock(req, sel);
