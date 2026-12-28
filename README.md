@@ -907,3 +907,18 @@ DTR/CSV, role blocking, holidays).
   Suspensions, Accounts (Superuser); Admin gets Leave Balances
   (view), Official DTR, Employees, Attendance. Build id
   `2026-12-21-fix47` in both Batch 0 files.
+- Fix #48 (QR log in + split login + full-width shortcuts): the
+  employee QR card is also a log in credential for the account linked
+  to that employee (`POST /api/auth/qr-login`, same QR hash check as
+  the terminal, rate-limited, audited as `qr_login`). Superuser/Admin
+  land on the Dashboard, BOT Secretary on Attendance, Guard on the
+  Scan Terminal. A valid User QR is recognized with a clear
+  no-dashboard-access message; invalid / revoked / unlinked /
+  inactive QRs all get one generic failure message. Regenerating a
+  QR invalidates the old card for attendance and log in — treat the
+  QR card like a password (warning in the QR modal). The login screen
+  is split into two options: **Username & Password** (bigger,
+  primary) and **Log in with QR** (camera, USB scanner, or manual
+  code); the guard Scan Terminal button stays below. Dashboard HR
+  shortcuts now stretch across the whole width in equal shares and
+  wrap on mobile. Build id `2026-12-21-fix48` in both Batch 0 files.

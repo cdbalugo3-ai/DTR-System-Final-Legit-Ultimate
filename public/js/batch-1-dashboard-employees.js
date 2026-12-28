@@ -1095,7 +1095,7 @@ async function qrModal(id, btn) {
   const emp = empById[id];
   const ok = await confirmDialog({ title: emp && emp.has_qr ? 'Generate new QR?' : 'Generate QR?',
     message: emp && emp.has_qr
-      ? 'Generate a new QR for this employee? Any previously printed card will stop working.'
+      ? 'Generate a new QR for this employee? Any previously printed card will stop working for attendance and QR log in.'
       : 'Generate a QR card for this employee?',
     confirmText: 'Generate QR' });
   if (!ok) return;
@@ -1106,7 +1106,7 @@ async function generateQr(id, btn) {
     const out = await withBusy(btn, () => api(`/api/employees/${id}/qr`, { method: 'POST' }), 'Generating…');
     if (empById[id]) { empById[id].has_qr = true; empById[id].qr_viewable = true; }
     showModal(`
-      <h3 style="text-align:center">QR Card</h3><p class="sub" style="text-align:center">This is the current QR. View or print it again anytime from the ⋮ menu — viewing does not change it.</p>
+      <h3 style="text-align:center">QR Card</h3><p class="sub" style="text-align:center">This is the current QR. View or print it again anytime from the ⋮ menu — viewing does not change it.<br><b>Treat this QR card like a password — anyone holding it can log in as the linked account. Keep it private; regenerate it if it is lost or shared.</b></p>
       <div id="qrSingleCard">${qrCardHtml(out)}</div>
       <div class="row" style="margin-top:14px"><button class="ghost" onclick="hideModal()">Close</button>
       <button class="btn" onclick="printSingleQr()">Print</button></div>`);
@@ -1117,7 +1117,7 @@ async function viewQrModal(id, btn) {
   try {
     const out = await withBusy(btn, () => api(`/api/employees/${id}/qr`), 'Loading…');
     showModal(`
-      <h3 style="text-align:center">QR Card</h3><p class="sub" style="text-align:center">This is the current QR — viewing/printing it does not change it.</p>
+      <h3 style="text-align:center">QR Card</h3><p class="sub" style="text-align:center">This is the current QR — viewing/printing it does not change it.<br><b>Treat this QR card like a password — anyone holding it can log in as the linked account. Keep it private; regenerate it if it is lost or shared.</b></p>
       <div id="qrSingleCard">${qrCardHtml(out)}</div>
       <div class="row" style="margin-top:14px"><button class="ghost" onclick="hideModal()">Close</button>
       <button class="btn" onclick="printSingleQr()">Print</button></div>`);
@@ -1174,7 +1174,7 @@ async function bulkCreateQrModal(btn) {
   showModal(`
     <h3>Bulk Create QR</h3>
     <p class="sub">Creates QR cards only for active employees who have <b>none yet</b>.
-      Existing QRs are never regenerated — cards already handed out keep working.</p>
+      Existing QRs are never regenerated — cards already handed out keep working. Treat each QR card like a password: anyone holding it can log in as the linked account.</p>
     <label class="check-row"><input type="radio" name="bulkQrScope" value="all" checked>
       All active employees without QR <b>(${missing.length})</b></label>
     <label class="check-row"><input type="radio" name="bulkQrScope" value="selected"

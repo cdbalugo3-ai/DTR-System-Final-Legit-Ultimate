@@ -804,7 +804,7 @@ router.get('/api/audit', auth, adminOnly, wrap(async (req, res) => {
     const CATS = { employees: ['employee','qr','class_schedule'],
       attendance: ['log_'], dtr: ['dtr','qr_print'],
       settings: ['schedule','holiday','department','position','settings'],
-      accounts: ['user_','view_as','setup','auto_account'], leave: ['leave_'] };
+      accounts: ['user_','view_as','setup','auto_account','qr_login'], leave: ['leave_'] };
     const cat = CATS[String(req.query.category || '').toLowerCase()];
     if (cat) {
       const ors = cat.map(prefix => { params.push(prefix + '%'); return `action LIKE $${params.length}`; });

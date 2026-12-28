@@ -27,7 +27,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix47';
+const BUILD_ID = '2026-12-21-fix48';
 
 const router = express.Router();
 
@@ -535,6 +535,56 @@ router.post('/api/auth/login', wrap(async (req, res) => {
   if (!ok) { loginFailed(key); return err(res, 401, 'Wrong password.'); }
   loginFails.delete(key);
   res.json({ token: signToken(user), user: publicUser(user) });
+}));
+
+// Fix #48 QR log in: the employee QR card is also a login credential
+// for the account linked to that employee. Same hash check as the
+// scan terminal, so regenerating the QR invalidates the old card for
+// attendance AND log in. Invalid / revoked / unlinked / inactive all
+// get ONE generic error (no clue which part failed); a valid User QR
+// is recognized but has no dashboard access yet. Guard QR lands on
+// the Scan Terminal (frontend enterApp), same as guard password log in.
+router.post('/api/auth/qr-login', wrap(async (req, res) => {
+  const key = `qrlogin:${req.ip}`;
+  if (loginBlocked(key)) return err(res, 429, 'Too many failed QR log in attempts. Try again in 15 minutes.');
+  const generic = () => {
+    loginFailed(key);
+    return err(res, 401, 'QR log in failed. Use your latest QR card, or log in with username and password.');
+  };
+  const payload = typeof (req.body || {}).payload === 'string' ? req.body.payload.trim() : '';
+  const m = payload.match(/^SMCHLI:DTR:([^:]+):([a-f0-9]+)$/i);
+  if (!m) return generic();
+  const [, empNo, qrToken] = m;
+  const r = await q(`SELECT e.id AS employee_id, e.employee_no, e.name AS employee_name,
+      e.active AS employee_active, e.type AS employee_type,
+      qc.token_hash, u.id, u.username, u.role, u.active, u.token_version
+    FROM employees e
+    LEFT JOIN qr_credentials qc ON qc.employee_id=e.id
+    LEFT JOIN users u ON u.employee_id=e.id
+    WHERE lower(e.employee_no)=lower($1)`, [empNo]);
+  if (!r.rows.length) return generic();
+  const row = r.rows[0];
+  const hash = crypto.createHash('sha256').update(qrToken).digest();
+  const stored = row.token_hash ? Buffer.from(String(row.token_hash), 'hex') : null;
+  if (!stored || stored.length !== hash.length || !crypto.timingSafeEqual(stored, hash)) {
+    return generic(); // invalid or revoked (regenerated) QR
+  }
+  // Valid card from here. No linked account / inactive employee /
+  // deactivated account: still generic, no account-state clue.
+  if (!row.id || !row.active || !row.employee_active) return generic();
+  if (row.role === 'user') {
+    return err(res, 403, 'Your QR is recognized, but this account has no dashboard access yet. It is for attendance QR purposes only.');
+  }
+  if (!['superuser', 'admin', 'secretary', 'guard'].includes(row.role)) return generic();
+  loginFails.delete(key);
+  await audit(row.username, 'qr_login',
+    `Logged in with QR card (${row.employee_no}, ${row.role})`);
+  const user = { id: row.id, username: row.username, role: row.role,
+    employee_id: row.employee_id, employee_name: row.employee_name,
+    token_version: row.token_version };
+  res.json({ token: signToken(user), user: publicUser(user),
+    landing: row.role === 'guard' ? 'terminal'
+      : row.role === 'secretary' ? 'attendance' : 'dashboard' });
 }));
 
 router.get('/api/me', auth, (req, res) => res.json({ user: req.user }));

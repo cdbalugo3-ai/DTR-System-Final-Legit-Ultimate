@@ -18,10 +18,30 @@
   <div class="login-form">
     <h2 id="loginTitle">Welcome back</h2><p class="sub" id="loginSub">Log in to continue.</p>
     <div class="err" id="loginErr" role="alert"></div>
+    <div class="login-options" id="loginOptions" role="tablist" aria-label="Log in options">
+      <button type="button" class="login-option on" id="loginModePassword" role="tab" aria-selected="true">Username &amp; Password</button>
+      <button type="button" class="login-option" id="loginModeQr" role="tab" aria-selected="false">▣&ensp;Log in with QR</button>
+    </div>
+    <div id="loginPasswordPanel">
     <div class="field"><label>Username</label><input id="loginUser" autocomplete="username" placeholder="Enter username"></div>
     <div class="field"><label>Password</label><div class="pw-wrap"><input id="loginPass" type="password" autocomplete="current-password" placeholder="Enter password"><button type="button" class="pw-toggle" data-target="loginPass" aria-label="Show or hide password">Show</button></div></div>
     <div class="field" id="confirmField" style="display:none"><label>Confirm Password</label><div class="pw-wrap"><input id="loginConfirm" type="password" autocomplete="new-password" placeholder="Repeat password"><button type="button" class="pw-toggle" data-target="loginConfirm" aria-label="Show or hide password">Show</button></div></div>
-    <button class="btn" id="loginBtn">Log In</button>
+    <button class="btn login-main-btn" id="loginBtn">Log In</button>
+    </div>
+    <div id="loginQrPanel" style="display:none">
+      <p class="login-qr-instruct">Show your employee QR card to the camera, or scan it with a USB scanner.</p>
+      <div class="login-qr-box">
+        <video id="loginQrCam" autoplay playsinline muted></video>
+        <div class="cam-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div id="loginQrPlaceholder"><div class="frame">▣</div><b>Camera</b><p id="loginQrNote">Starting camera…</p>
+          <button type="button" class="btn cam-retry" id="loginQrRetry" style="display:none">Try Again</button></div>
+      </div>
+      <p class="login-qr-status" id="loginQrStatus" aria-live="polite"></p>
+      <div class="field"><label>Or type QR code manually</label>
+        <div class="login-qr-manual"><input id="loginQrManual" autocomplete="off" placeholder="SMCHLI:DTR:…">
+        <button type="button" class="btn" id="loginQrManualBtn">Log In</button></div></div>
+      <p class="note login-qr-warn">Your QR card works like a password — keep it private.</p>
+    </div>
     <div class="login-scan">
       <button type="button" class="btn login-scan-btn" id="loginScanBtn">▣&ensp;Scan Terminal</button>
       <p class="note">Guard: no log in needed — tap Scan Terminal, then scan your own QR.</p>

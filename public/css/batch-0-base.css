@@ -199,3 +199,29 @@ main{min-width:0;width:100%}
 .login-form .login-scan-btn:hover{background:#fdf3f3}
 .login-scan .note{margin:10px 0 2px}
 .login-scan .manual-link{background:none;border:0;color:var(--mut);font-size:13px;text-decoration:underline;cursor:pointer;padding:4px}
+/* fix48: split log in — username/password bigger primary, QR secondary */
+.login-options{display:flex;gap:8px;margin-bottom:20px}
+.login-form .login-option{width:auto;margin-top:0;padding:13px 12px;border-radius:13px;background:#faf3ec;border:1px solid var(--line);color:#5c4f47;font-size:14.5px}
+#loginModePassword{flex:1.7}
+#loginModeQr{flex:1}
+.login-form .login-option.on{background:var(--m);border-color:var(--m);color:#fff;box-shadow:0 8px 18px rgba(118,17,17,.25)}
+.login-form .login-option:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.login-form .login-main-btn{padding:16px;font-size:16.5px}
+.login-qr-instruct{color:var(--mut);font-size:14px;line-height:1.55;margin-bottom:14px;text-align:center}
+.login-qr-box{position:relative;width:min(320px,100%);aspect-ratio:1;margin:0 auto;background:#1c1210;border-radius:18px;overflow:hidden}
+.login-qr-box video{width:100%;height:100%;object-fit:cover;display:block}
+.login-qr-box .cam-corners i{position:absolute;width:34px;height:34px;border:4px solid var(--gold)}
+.login-qr-box .cam-corners i:nth-child(1){top:14px;left:14px;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
+.login-qr-box .cam-corners i:nth-child(2){top:14px;right:14px;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
+.login-qr-box .cam-corners i:nth-child(3){bottom:14px;left:14px;border-right:0;border-top:0;border-radius:0 0 0 10px}
+.login-qr-box .cam-corners i:nth-child(4){bottom:14px;right:14px;border-left:0;border-top:0;border-radius:0 0 10px 0}
+#loginQrPlaceholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff;text-align:center;padding:24px;background:#2a1a16}
+#loginQrPlaceholder .frame{font-size:54px;color:var(--gold);line-height:1}
+#loginQrPlaceholder p{color:rgba(255,255,255,.82);font-size:13.5px;line-height:1.55}
+.login-form #loginQrPlaceholder .cam-retry{width:auto;padding:10px 18px}
+.login-qr-status{min-height:22px;text-align:center;font-size:14px;font-weight:700;color:var(--m);margin:12px 0 4px}
+.login-qr-manual{display:flex;gap:8px}
+.login-qr-manual input{flex:1;min-width:0}
+.login-form .login-qr-manual .btn{width:auto;margin-top:0;padding:11px 18px;flex:none}
+.login-form .login-qr-warn{margin-top:6px}
+@media(max-width:480px){.login-options{flex-direction:column}#loginModePassword,#loginModeQr{flex:none;width:100%}}

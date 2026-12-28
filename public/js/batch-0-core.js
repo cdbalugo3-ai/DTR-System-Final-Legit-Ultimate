@@ -22,7 +22,7 @@ function setTerminalToken(t) {
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix47';
+const EXPECTED_BUILD = '2026-12-21-fix48';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -133,6 +133,7 @@ function expireSession() {
   token = null; me = null;
   localStorage.removeItem('dtr_token'); localStorage.removeItem('dtr_user');
   hideModal(); closeDialog(); closeTerminal();
+  if (typeof setLoginMode === 'function') setLoginMode('password');
   $('#app').style.display = 'none';
   needsSetup = false;
   $('#confirmField').style.display = 'none';
@@ -282,6 +283,7 @@ async function init() {
     $('#loginBtn').textContent = 'Create Superuser & Log In';
     $('#confirmField').style.display = 'block';
     $('#loginPass').autocomplete = 'new-password';
+    const opts = $('#loginOptions'); if (opts) opts.style.display = 'none'; // fix48: setup is password-only
   }
   if (!needsSetup && st && st.user) {
     me = st.user;
@@ -326,6 +328,7 @@ $('#loginBtn').onclick = async () => {
     if (needsSetup) {
       needsSetup = false;
       $('#confirmField').style.display = 'none';
+      const opts = $('#loginOptions'); if (opts) opts.style.display = '';
       $('#loginTitle').textContent = 'Welcome back';
       $('#loginSub').textContent = 'Log in to continue.';
       label = 'Log In';
@@ -336,6 +339,166 @@ $('#loginBtn').onclick = async () => {
 };
 ['loginUser', 'loginPass', 'loginConfirm'].forEach(id =>
   $('#' + id).addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); }));
+// ---------- fix48: Log in with QR ----------
+// Split log in options: Username & Password (bigger, primary) or QR
+// card. QR panel scans via camera (BarcodeDetector, else bundled
+// jsQR through Batch 3's loadJsQr), USB keyboard-wedge scanner, or
+// manual code entry. Server (/api/auth/qr-login) checks the same QR
+// hash as the terminal; success lands by role via enterApp (Guard =
+// Scan Terminal, BOT Secretary = Attendance, others = Dashboard).
+let qrLoginStream = null, qrLoginTimer = null, qrLoginBusy = false;
+let qrLoginGen = 0, qrLoginLastPayload = '', qrLoginLastAt = 0;
+function qrLoginPanelOpen() {
+  const panel = $('#loginQrPanel');
+  return Boolean(panel && panel.style.display !== 'none' &&
+    $('#login').style.display !== 'none');
+}
+function setLoginMode(mode) {
+  const qr = mode === 'qr' && !needsSetup;
+  const pwBtn = $('#loginModePassword'), qrBtn = $('#loginModeQr');
+  if (pwBtn) { pwBtn.classList.toggle('on', !qr); pwBtn.setAttribute('aria-selected', String(!qr)); }
+  if (qrBtn) { qrBtn.classList.toggle('on', qr); qrBtn.setAttribute('aria-selected', String(qr)); }
+  const pwPanel = $('#loginPasswordPanel'), qrPanel = $('#loginQrPanel');
+  if (pwPanel) pwPanel.style.display = qr ? 'none' : '';
+  if (qrPanel) qrPanel.style.display = qr ? '' : 'none';
+  $('#loginErr').style.display = 'none';
+  if (qr) startQrLoginCamera();
+  else { stopQrLoginCamera(); const st = $('#loginQrStatus'); if (st) st.textContent = ''; }
+}
+const loginModePasswordEl = $('#loginModePassword');
+if (loginModePasswordEl) loginModePasswordEl.onclick = () => setLoginMode('password');
+const loginModeQrEl = $('#loginModeQr');
+if (loginModeQrEl) loginModeQrEl.onclick = () => setLoginMode('qr');
+function qrLoginError(msg) {
+  const st = $('#loginQrStatus');
+  if (st) { st.textContent = msg; st.style.color = 'var(--red)'; }
+  const errBox = $('#loginErr');
+  errBox.textContent = msg; errBox.style.display = 'block';
+}
+async function submitQrLogin(payload) {
+  const code = typeof payload === 'string' ? payload.trim() : '';
+  if (!code || qrLoginBusy) return;
+  qrLoginBusy = true;
+  const st = $('#loginQrStatus');
+  if (st) { st.textContent = 'Checking QR…'; st.style.color = 'var(--m)'; }
+  $('#loginErr').style.display = 'none';
+  try {
+    const out = await api('/api/auth/qr-login', { method: 'POST', body: { payload: code } });
+    if (typeof dtrClearGenerated === 'function') dtrClearGenerated();
+    token = out.token; me = out.user;
+    localStorage.setItem('dtr_token', token);
+    localStorage.setItem('dtr_user', JSON.stringify(me));
+    stopQrLoginCamera();
+    enterApp(); // guard -> terminal, secretary -> attendance, else dashboard
+  } catch (e) {
+    qrLoginError(e.message);
+    // Same card held up to the camera: don't spam retries.
+    qrLoginLastPayload = code; qrLoginLastAt = Date.now();
+  } finally { qrLoginBusy = false; }
+}
+function qrLoginHit(payload) {
+  if (!payload || qrLoginBusy || !qrLoginPanelOpen()) return;
+  if (payload === qrLoginLastPayload && Date.now() - qrLoginLastAt < 4000) return;
+  qrLoginLastPayload = payload; qrLoginLastAt = Date.now();
+  submitQrLogin(payload);
+}
+function qrLoginCamError(msg) {
+  const ph = $('#loginQrPlaceholder');
+  if (ph) ph.style.display = 'flex';
+  const note = $('#loginQrNote'); if (note) note.textContent = msg;
+  const retry = $('#loginQrRetry'); if (retry) retry.style.display = 'inline-block';
+}
+async function startQrLoginCamera() {
+  stopQrLoginCamera();
+  const gen = ++qrLoginGen;
+  const ph = $('#loginQrPlaceholder'), note = $('#loginQrNote'), retry = $('#loginQrRetry');
+  if (ph) ph.style.display = 'flex';
+  if (note) note.textContent = 'Starting camera…';
+  if (retry) retry.style.display = 'none';
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    qrLoginCamError('Camera is not available here. Open the system on localhost or HTTPS, or use a USB scanner / type the code below.');
+    return;
+  }
+  try {
+    qrLoginStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' }, audio: false });
+  } catch (e) {
+    if (gen !== qrLoginGen) return;
+    qrLoginCamError(e && e.name === 'NotAllowedError'
+      ? 'Camera was not allowed. Click the camera icon in the address bar, choose Allow, then Try Again — or use a USB scanner.'
+      : 'No camera found, or it is in use by another app. Use a USB scanner or type the code below, then Try Again.');
+    return;
+  }
+  if (gen !== qrLoginGen || !qrLoginPanelOpen()) {
+    qrLoginStream.getTracks().forEach(t => t.stop()); qrLoginStream = null; return;
+  }
+  const video = $('#loginQrCam');
+  video.srcObject = qrLoginStream;
+  try { await video.play(); } catch (e) { /* autoplay muted */ }
+  if (ph) ph.style.display = 'none';
+  if ('BarcodeDetector' in window) {
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    let detecting = false;
+    qrLoginTimer = setInterval(async () => {
+      if (detecting || document.hidden || qrLoginBusy || video.readyState < 2) return;
+      detecting = true;
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length) qrLoginHit(codes[0].rawValue);
+      } catch (e) { /* frame not ready */ }
+      detecting = false;
+    }, 300);
+  } else if (typeof loadJsQr === 'function' && await loadJsQr()) {
+    if (gen !== qrLoginGen || !qrLoginPanelOpen()) return;
+    const canvas = document.createElement('canvas');
+    const ctx2d = canvas.getContext('2d', { willReadFrequently: true });
+    qrLoginTimer = setInterval(() => {
+      if (qrLoginBusy || video.readyState < 2) return;
+      const w = Math.min(video.videoWidth, 640);
+      if (!w) return;
+      canvas.width = w; canvas.height = Math.round(video.videoHeight * w / video.videoWidth);
+      ctx2d.drawImage(video, 0, 0, canvas.width, canvas.height);
+      try {
+        const img = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        if (code) qrLoginHit(code.data);
+      } catch (e) { /* frame not ready */ }
+    }, 250);
+  } else {
+    qrLoginCamError('QR reader is not available in this browser. Use Chrome/Edge, a USB scanner, or type the code below.');
+  }
+}
+function stopQrLoginCamera() {
+  qrLoginGen++;
+  if (qrLoginTimer) clearInterval(qrLoginTimer);
+  if (qrLoginStream) qrLoginStream.getTracks().forEach(t => t.stop());
+  qrLoginStream = null; qrLoginTimer = null;
+  const video = $('#loginQrCam');
+  if (video) video.srcObject = null;
+}
+const loginQrRetryEl = $('#loginQrRetry');
+if (loginQrRetryEl) loginQrRetryEl.onclick = startQrLoginCamera;
+const loginQrManualBtnEl = $('#loginQrManualBtn');
+if (loginQrManualBtnEl) loginQrManualBtnEl.onclick = () => submitQrLogin($('#loginQrManual').value);
+const loginQrManualEl = $('#loginQrManual');
+if (loginQrManualEl) loginQrManualEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter') submitQrLogin(loginQrManualEl.value);
+});
+// USB scanner (keyboard wedge) while the QR panel is open: fast burst
+// ending in Enter. Ignored while typing in an input (manual entry).
+let qrLoginWedgeBuf = '', qrLoginWedgeAt = 0;
+document.addEventListener('keydown', e => {
+  if (!qrLoginPanelOpen()) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  const now = Date.now();
+  if (now - qrLoginWedgeAt > 120) qrLoginWedgeBuf = '';
+  qrLoginWedgeAt = now;
+  if (e.key === 'Enter') {
+    const code = qrLoginWedgeBuf.trim(); qrLoginWedgeBuf = '';
+    if (code.length >= 6) { e.preventDefault(); submitQrLogin(code); }
+  } else if (e.key.length === 1) qrLoginWedgeBuf += e.key;
+});
 document.querySelectorAll('.pw-toggle').forEach(b => b.onclick = () => {
   const input = $('#' + b.dataset.target);
   input.type = input.type === 'password' ? 'text' : 'password';
@@ -345,6 +508,7 @@ document.querySelectorAll('.pw-toggle').forEach(b => b.onclick = () => {
 $('#logoutBtn').onclick = () => {
   if (typeof dtrClearGenerated === 'function') dtrClearGenerated();
   stopDashboardRefresh(); stopSidebarRefresh(); closeWhoMenu();
+  if (typeof setLoginMode === 'function') setLoginMode('password');
   token = null; me = null;
   localStorage.removeItem('dtr_token'); localStorage.removeItem('dtr_user');
   closeTerminal(); $('#app').style.display = 'none'; $('#login').style.display = 'flex';
@@ -355,6 +519,7 @@ document.querySelectorAll('[data-preview]').forEach(b => {
 const exitPreviewMenuEl = $('#exitPreviewMenuBtn');
 if (exitPreviewMenuEl) exitPreviewMenuEl.onclick = () => { closeWhoMenu(); switchViewAs(''); };
 function enterApp() {
+  if (typeof stopQrLoginCamera === 'function') stopQrLoginCamera();
   $('#login').style.display = 'none';
   $('#whoName').textContent = me.employee_name || me.username;
   $('#whoSub').textContent = me.employee_name ? '@' + me.username : '';
