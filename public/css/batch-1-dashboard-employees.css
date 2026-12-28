@@ -272,10 +272,10 @@ table{min-width:540px}
 #main .emp-toolbar .print-actions{flex-wrap:wrap}
 @media(max-width:640px){.dash-group-main span{white-space:normal}}
 /* fix47 HR shortcuts; fix48: occupy the whole width, equal shares */
-.hr-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px;width:100%}
-.hr-shortcut{flex:1 1 0;min-width:118px;text-align:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 10px;font-size:13.5px;font-weight:700;color:var(--ink);cursor:pointer;box-shadow:var(--sh)}
+.hr-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;margin-bottom:18px;width:100%}
+.hr-shortcut{min-width:0;text-align:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 10px;font-size:13.5px;font-weight:700;color:var(--ink);cursor:pointer;box-shadow:var(--sh)}
 .hr-shortcut:hover{border-color:var(--gold);color:var(--m)}
 .hr-shortcut:focus-visible{outline:2px solid rgba(118,17,17,.35);outline-offset:2px}
 
-@media(max-width:640px){.hr-shortcut{flex:1 1 30%;min-width:104px}}
-@media(max-width:400px){.hr-shortcut{flex-basis:44%}}
+@media(max-width:640px){.hr-shortcuts{grid-template-columns:repeat(auto-fit,minmax(104px,1fr))}}
+@media(max-width:400px){.hr-shortcuts{grid-template-columns:1fr 1fr}}

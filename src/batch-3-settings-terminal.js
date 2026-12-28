@@ -125,7 +125,7 @@ router.post('/api/scan', terminalAuth, wrap(async (req, res) => {
   await attachClassBlocks([emp]);
   if (!emp.active) return badQr(403, `${emp.name} is inactive and cannot scan.`);
   const cred = await q(`SELECT token_hash FROM qr_credentials WHERE employee_id=$1`, [emp.id]);
-  const hash = crypto.createHash('sha256').update(token).digest();
+  const hash = crypto.createHash('sha256').update(token.toLowerCase()).digest() // fix49: scanner/manual case;
   const stored = cred.rows.length ? Buffer.from(String(cred.rows[0].token_hash), 'hex') : null;
   if (!stored || stored.length !== hash.length || !crypto.timingSafeEqual(stored, hash)) {
     return badQr(400, 'Invalid or revoked QR code. Please use the latest printed card.');

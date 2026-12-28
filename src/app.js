@@ -54,6 +54,9 @@ app.use(batch3);
 
 app.all('/api/*', (req, res) => err(res, 404, 'Not found.'));
 app.get('*', (req, res) => {
+  // fix49: index must never be heuristically cached — a stale index
+  // hid new login options while fresh JS loaded underneath it.
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 // JSON errors only (malformed body etc.) — never Express HTML/stack.

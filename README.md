@@ -922,3 +922,13 @@ DTR/CSV, role blocking, holidays).
   code); the guard Scan Terminal button stays below. Dashboard HR
   shortcuts now stretch across the whole width in equal shares and
   wrap on mobile. Build id `2026-12-21-fix48` in both Batch 0 files.
+
+- Fix #49 (fix48 redo — changes not showing/working): login 401s no
+  longer trigger session-expiry (a stale stored token was switching
+  the QR panel back to password), index.html is served `no-cache`
+  and CSS/JS URLs are versioned (`?v=2026-12-21-fix49`) so a cached
+  old login screen cannot hide the split options, QR payload token
+  check is case-insensitive (uppercase scan/type still logs in and
+  scans), BarcodeDetector failure falls back to jsQR on login and
+  terminal, HR shortcuts are a full-width auto-fit grid. Build id
+  `2026-12-21-fix49` in both Batch 0 files.

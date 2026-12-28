@@ -22,7 +22,7 @@ function setTerminalToken(t) {
 // change. If the running backend is older (only public\ was replaced, or
 // the server was not restarted), a persistent banner says so instead of
 // features silently failing (e.g. Status filter ignored, View QR 404).
-const EXPECTED_BUILD = '2026-12-21-fix48';
+const EXPECTED_BUILD = '2026-12-21-fix49';
 
 function showOutdatedBanner() {
   if (document.getElementById('buildBanner')) return;
@@ -60,7 +60,8 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     // A 401 with a token means the session is gone — back to login.
     // keepSession is for password re-verification, where 401 = wrong password.
-    if (res.status === 401 && token && !opts.keepSession) expireSession();
+    if (res.status === 401 && token && !opts.keepSession &&
+        !/^\/api\/auth\/(login|qr-login|setup)$/.test(path)) expireSession(); // fix49: login 401 = bad credential, not expired session
     throw new Error(data.error || 'Request failed (' + res.status + ')');
   }
   // Fix #43: any record change that feeds a generated DTR drops the
@@ -436,8 +437,10 @@ async function startQrLoginCamera() {
   video.srcObject = qrLoginStream;
   try { await video.play(); } catch (e) { /* autoplay muted */ }
   if (ph) ph.style.display = 'none';
-  if ('BarcodeDetector' in window) {
-    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  let detector = null;
+  try { if ('BarcodeDetector' in window) detector = new BarcodeDetector({ formats: ['qr_code'] }); }
+  catch (e) { detector = null; } // fix49: unsupported format -> jsQR fallback
+  if (detector) {
     let detecting = false;
     qrLoginTimer = setInterval(async () => {
       if (detecting || document.hidden || qrLoginBusy || video.readyState < 2) return;

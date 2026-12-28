@@ -27,7 +27,7 @@ if (!process.env.JWT_SECRET && process.env.NODE_ENV !== 'test') {
 // EXPECTED_BUILD) must carry the SAME string; if they differ, the browser
 // shows a persistent "backend is outdated" banner. Bump BOTH on every
 // backend change so a stale src\ folder is self-diagnosing.
-const BUILD_ID = '2026-12-21-fix48';
+const BUILD_ID = '2026-12-21-fix49';
 
 const router = express.Router();
 
@@ -564,7 +564,7 @@ router.post('/api/auth/qr-login', wrap(async (req, res) => {
     WHERE lower(e.employee_no)=lower($1)`, [empNo]);
   if (!r.rows.length) return generic();
   const row = r.rows[0];
-  const hash = crypto.createHash('sha256').update(qrToken).digest();
+  const hash = crypto.createHash('sha256').update(qrToken.toLowerCase()).digest();
   const stored = row.token_hash ? Buffer.from(String(row.token_hash), 'hex') : null;
   if (!stored || stored.length !== hash.length || !crypto.timingSafeEqual(stored, hash)) {
     return generic(); // invalid or revoked (regenerated) QR

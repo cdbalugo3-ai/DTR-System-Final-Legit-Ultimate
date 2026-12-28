@@ -1427,8 +1427,10 @@ async function startCamera() {
     lastPayload = payload; lastAt = Date.now();
     submitScan(payload);
   };
-  if ('BarcodeDetector' in window) {
-    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+  let detector = null;
+  try { if ('BarcodeDetector' in window) detector = new BarcodeDetector({ formats: ['qr_code'] }); }
+  catch (e) { detector = null; } // fix49: unsupported format -> jsQR fallback
+  if (detector) {
     let detecting = false;
     camTimer = setInterval(async () => {
       if (detecting || document.hidden || scanBusy || $('#confirm').style.display === 'flex' || video.readyState < 2) return;
